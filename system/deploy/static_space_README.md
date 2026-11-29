@@ -1,6 +1,6 @@
 ---
 title: Aabhas - Flood Outlook
-emoji: ??
+emoji: "🌊"
 colorFrom: blue
 colorTo: indigo
 sdk: static
