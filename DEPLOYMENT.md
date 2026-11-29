@@ -2,58 +2,30 @@
 
 **Updated:** 2026-11-07
 
-## 🎯 Deployed architecture
+## Deployed architecture
 
-The production app is a single FastAPI container that serves both the JSON API
-and the compiled React SPA. It runs on Render's free tier with a tracked,
-120-day feature-store slice bundled into the image. The full feature store can
-optionally be read from a private Hugging Face Dataset.
+**Primary public surface:** Hugging Face Static Space `riyadhuggy/aabhas-flood-outlook` (precomputed snapshot, no cold start).  
+**Backup static mirror:** GitHub Pages.  
+**Dynamic API/app:** Render free Docker service (FastAPI + SPA, cold start on inactivity).
 
-| Component | Host | URL |
-|-----------|------|-----|
-| Web app + API | Render (Docker, free) | <https://aabhas-flood-predictor-xckw.onrender.com> |
-| Static snapshot (demo) | GitHub Pages | <https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/> |
-| Bundled demo features | This repository | `system/data/demo/model_ready/` (120 dates) |
-| Full feature store (optional) | HF Dataset (private) | `HF_FEATURE_DATASET` (e.g. `riyadhuggy/aabhas-flood-features`) |
-| Raw/reference inputs | HF Dataset (private, optional) | `HF_RAW_DATASET` (used by scheduled refresh) |
-| Model + API code | GitHub | `riyadh5674/Aabhas-flood-predictor-bangladesh` |
+The project is **deployable without an FFWC API key**. Without `FFWC_INTERNAL_KEY`, authoritative automated FFWC observed-water-level catch-up is externally blocked; the product must report stale/degraded/missing-data states honestly and must never fabricate forecasts.
 
-```
-                    ┌───────────────────────────────┐
-   browser ───────▶ │ Render: FastAPI + React SPA   │
-                    │  /health /dates /predict/*    │
-                    └──────────────┬────────────────┘
-                                   │ per-date download
-                                   ▼
-                    ┌───────────────────────────────┐
-                    │ HF Dataset                    │
-                    │ data/train/date=*/data.parquet│
-                    └──────────────┬────────────────┘
-                                   ▲ upload
-                    ┌──────────────┴────────────────┐
-                    │ daily_pipeline.py              │
-                    │ ingestion → features → HF      │
-                    └───────────────────────────────┘
-```
+| Component | Host | URL / Value |
+|---|---|---|
+| Primary web app / PWA | HF Static Space | <https://huggingface.co/spaces/riyadhuggy/aabhas-flood-outlook> |
+| Backup static snapshot | GitHub Pages | <https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/> |
+| Dynamic web app + API | Render (Docker, free) | <https://aabhas-flood-predictor-xckw.onrender.com> |
+| Bundled demo features | This repository | `system/data/demo/model_ready/` |
+| Full feature store (optional) | HF Dataset (private) | `HF_FEATURE_DATASET` |
+| Raw/reference inputs (optional) | HF Dataset (private) | `HF_RAW_DATASET` |
+| Model + code | GitHub | `riyadh5674/Aabhas-flood-predictor-bangladesh` |
 
 **Important safety semantics**
 
-- A date is an **issue date**. `label_24h/48h/72h` means "any FFWC reading in
-  `(t, t+h]` is at or above that station's danger level".
-- The app is **not an official warning service**. FFWC advisories always take
-  precedence. The disclaimer is rendered in the UI and documented here.
-- The service worker never caches `/api` responses. Data freshness is shown by
-  the in-app banner and `/health` (`latest_feature_date`,
-  `latest_feature_age_days`).
-
-**Free-tier notes**
-
-- Render free web services sleep after inactivity; the first request can take
-  30–60 s. `HEALTHCHECK` and `/health` are excluded from rate limiting.
-- HF Datasets: free storage is sufficient for the partitioned feature store and
-  the raw-input mirror.
-- HF Docker/Gradio Spaces on `cpu-basic` require PRO, which is why the dynamic
-  deployment lives on Render and the HF Space is static-only.
+- A date is an **issue date**. `label_24h/48h/72h` means "any FFWC reading in `(t, t+h]` is at or above that station's danger level".
+- Aabhas is **not an official warning service**. FFWC advisories always take precedence.
+- The service worker never caches `/api` responses. Freshness/degraded state is shown by in-app banners and `/health`.
+- In no-FFWC-key mode, do not present stale/missing observed-water-level inputs as live authoritative data.
 
 ---
 

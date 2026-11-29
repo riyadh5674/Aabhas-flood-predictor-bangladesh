@@ -19,23 +19,20 @@
 
 ## 🌐 Live website
 
-### **[Open Aabhas → riyadh5674.github.io/Aabhas-flood-predictor-bangladesh](https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/)**
+### **[Open Aabhas - Hugging Face Static Space](https://huggingface.co/spaces/riyadhuggy/aabhas-flood-outlook)**
 
 No installation. No account. Opens in a browser and works on mobile.
 
 | Surface | Link | What you get |
 | --- | --- | --- |
-| **Public website / PWA** | **https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/** | Precomputed snapshot from the full local feature store — **2,622 dates, 2017-01-01 → 2026-11-10**. Always on, zero hosting cost. |
-| **Live API + app** | **https://aabhas-flood-predictor-xckw.onrender.com** | Real FastAPI service running the frozen D16 model against a bundled **120-day** feature slice. Start with [`/health`](https://aabhas-flood-predictor-xckw.onrender.com/health). |
+| **Primary public website / PWA** | **https://huggingface.co/spaces/riyadhuggy/aabhas-flood-outlook** | Static precomputed snapshot served by a Hugging Face Static Space. Always on, no cold start. Rebuild/publish the snapshot to update it. |
+| **Backup static demo** | **https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/** | GitHub Pages static snapshot fallback/mirror. |
+| **Live API + app** | **https://aabhas-flood-predictor-xckw.onrender.com** | Real FastAPI service running frozen D16. Render free tier may cold start; check [`/health`](https://aabhas-flood-predictor-xckw.onrender.com/health). |
 | **Source code** | **https://github.com/riyadh5674/Aabhas-flood-predictor-bangladesh** | This repository. |
 
-> The Render free tier sleeps after inactivity, so the first API request can take about a
-> minute. The GitHub Pages site has no cold start.
+> **Aabhas is a research prototype, not an official flood-warning service.** FFWC advisories and government instructions always take precedence. The app labels freshness/degraded state and never presents stale, failed, or missing requests as live official forecasts.
 >
-> **Aabhas is a research prototype, not an official flood-warning service.** FFWC advisories
-> and government instructions always take precedence. The app labels its own data freshness and
-> never presents a stale or failed request as a live forecast.
-
+> **No FFWC API key mode:** the project can be deployed and used without an FFWC API key. In that mode, authoritative automated FFWC observed-water-level catch-up is externally blocked until `FFWC_INTERNAL_KEY` is provided; the system must expose stale/degraded/missing-data states honestly and never invent forecasts.
 ---
 
 ## The problem
@@ -172,15 +169,15 @@ Full component map, data contracts and deployment topology:
 
 ## Try it in 60 seconds
 
-### Option A — public demo (no install)
+### Option A - public demo (no install)
 
-1. Open **https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/**.
+1. Open **https://huggingface.co/spaces/riyadhuggy/aabhas-flood-outlook** (primary, no cold start).
 2. Pick a date and a horizon (24 / 48 / 72 h).
 3. Select a station or use the map.
-4. Read the probability, risk band, drivers and freshness banner.
+4. Read the probability, risk band, guidance, and freshness/degraded banner.
 
-For the live API, start with **https://aabhas-flood-predictor-xckw.onrender.com/health**.
-The first request may take about a minute on Render's free tier.
+Backup static mirror: **https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/**.  
+Live API (Render, may cold start): **https://aabhas-flood-predictor-xckw.onrender.com/health**.
 
 ### Option B — run the full stack locally
 
@@ -295,24 +292,22 @@ Current verified state (2026-11-10): **89/89 Python tests**, **21/21 frontend te
 ## Status and honest boundary
 
 | Area | Status |
+## Status and honest boundary
+
+| Area | Status |
 |---|---|
-| Research programme | ✅ Complete — 45 phases / 73 stages at the research-prototype level |
-| Frozen model | ✅ D16, hash-checked; test closed for this paper |
-| Public static website | ✅ Live on GitHub Pages, snapshot through 2026-11-09 |
-| Live API | ✅ Live on Render free, 120-day demo slice through 2026-11-05 |
-| Free-tier daily refresh | ⚙️ Implemented; scheduled workflow is opt-in until secrets/variables are set |
-| External threshold sign-off | ⏳ Internal research sign-off done; agency/hydrology/legal sign-off pending |
-| Alert delivery | ⏳ Lifecycle implemented; SMTP/webhook disabled and no recipient configured |
-| Managed always-on hosting | ⏳ Not configured; needed for an SLA |
+| Research programme | Complete - 45 phases / 73 stages at the research-prototype level |
+| Frozen model | Complete - D16, hash-checked; test closed for this paper |
+| Primary public website | HF Static Space snapshot (`riyadhuggy/aabhas-flood-outlook`); rebuild/publish required after code/data changes |
+| Backup static website | GitHub Pages snapshot available as fallback mirror |
+| Live API | Render free service running frozen D16; cold start expected on inactivity |
+| No-FFWC-key operation | Supported as degraded/manual mode. Product runs without FFWC API key, but authoritative automated FFWC observed-water-level catch-up is externally blocked until `FFWC_INTERNAL_KEY` is provided |
+| Free-tier daily refresh | Implemented; scheduled workflow opt-in until secrets/variables are set |
+| External threshold sign-off | Internal research sign-off done; agency/hydrology/legal sign-off pending |
+| Alert delivery | Lifecycle implemented; SMTP/webhook disabled and no recipient configured |
+| Managed always-on hosting | Not configured; needed for an SLA |
 
-The honest boundary: the **model and system are complete at the research-prototype level**. What
-remains is **operational** — managed always-on scheduling, external sign-off, delivery
-credentials, and an institutional partner to receive approved alerts. See
-[`FLAWS.md`](FLAWS.md) O-01/O-02 and [`docs/THRESHOLD_SIGN_OFF.md`](docs/THRESHOLD_SIGN_OFF.md).
-
----
-
-## Roadmap
+The honest boundary: the **model and product are complete at the research-prototype level** and can be closed/deployed without an FFWC API key. The remaining external blocker is **authoritative FFWC observed-water-level automation** until a valid key is provided. Operational items (managed scheduling, external sign-off, delivery credentials, institutional partner) remain outside free-tier prototype scope. See [`FLAWS.md`](FLAWS.md) and [`docs/THRESHOLD_SIGN_OFF.md`](docs/THRESHOLD_SIGN_OFF.md).
 
 | Phase | Status | What it unlocks |
 |---|---|---|
