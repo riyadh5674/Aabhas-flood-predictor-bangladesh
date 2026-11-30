@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowRight, MapPinned, Waves } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, MapPinned, Waves, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandMark } from "./BrandMark";
 
 const SEEN_KEY = "aabhas.welcome-seen";
@@ -8,6 +8,17 @@ const SEEN_KEY = "aabhas.welcome-seen";
 export function WelcomeIntro() {
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
+
+  const dismiss = useCallback(() => {
+    openRef.current = false;
+    setOpen(false);
+    try {
+      localStorage.setItem(SEEN_KEY, "yes");
+    } catch {
+      /* The welcome experience still works when storage is unavailable. */
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -17,14 +28,29 @@ export function WelcomeIntro() {
     }
   }, []);
 
-  const dismiss = () => {
-    setOpen(false);
-    try {
-      localStorage.setItem(SEEN_KEY, "yes");
-    } catch {
-      /* The welcome experience still works when storage is unavailable. */
-    }
-  };
+  /* The welcome card must never swallow navigation. Escape, a click outside
+     the card, or a click on any nav link dismisses it before the click lands. */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && openRef.current) dismiss();
+    };
+    const onClickCapture = (event: MouseEvent) => {
+      if (!openRef.current) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest(".nodi-welcome__panel")) return;
+      dismiss();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("click", onClickCapture, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("click", onClickCapture, true);
+    };
+  }, [dismiss]);
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   return (
     <AnimatePresence>
@@ -36,7 +62,6 @@ export function WelcomeIntro() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
           role="dialog"
-          aria-modal="true"
           aria-labelledby="welcome-title"
         >
           <motion.div
@@ -55,6 +80,9 @@ export function WelcomeIntro() {
               <span className="nodi-welcome__pin nodi-welcome__pin--two"><MapPinned size={16} /></span>
               <div className="nodi-welcome__caption">BANGLADESH · FLOOD OUTLOOK</div>
             </div>
+            <button type="button" className="nodi-welcome__close" onClick={dismiss} aria-label="Close introduction">
+              <X size={18} />
+            </button>
             <div className="nodi-welcome__copy">
               <BrandMark size={42} />
               <div className="micro mt-8">Know your river. Plan ahead.</div>
