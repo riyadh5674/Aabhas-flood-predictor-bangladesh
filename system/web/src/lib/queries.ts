@@ -1,6 +1,8 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
+  fetchAlertsFeed,
   fetchDates,
+  fetchExplanation,
   fetchHealth,
   fetchModelInfo,
   fetchPredictions,
@@ -11,10 +13,13 @@ import {
 } from "./api";
 import { DEMO_ENABLED } from "./config";
 import { demoPredictions, demoSeries } from "./demo";
+import { fetchReplay } from "./api";
 import { bandFor, FALLBACK_RISK } from "./risk";
 import { loadStations } from "./stations";
 import type {
+  AlertsFeedPayload,
   DataMode,
+  ExplainPayload,
   Health,
   Horizon,
   ModelInfo,
@@ -33,6 +38,9 @@ export const queryKeys = {
   model: ["model-info"] as const,
   predictions: (date: string, horizon: Horizon) => ["predictions", date, horizon] as const,
   trend: (id: number, horizon: Horizon) => ["trend", id, horizon] as const,
+  explain: (id: number, date: string, horizon: Horizon) => ["explain", id, date, horizon] as const,
+  alertsFeed: (status?: string) => ["alerts-feed", status ?? "all"] as const,
+  replay: ["replay"] as const,
 };
 
 export function useStations() {
@@ -69,6 +77,16 @@ export function useDates() {
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 10_000),
     refetchInterval: 15 * 60_000,
     staleTime: 10 * 60_000,
+  });
+}
+
+export function useReplay() {
+  return useQuery({
+    queryKey: queryKeys.replay,
+    queryFn: () => fetchReplay(),
+    enabled: STATIC_SNAPSHOT,
+    staleTime: Infinity,
+    retry: 1,
   });
 }
 
@@ -255,5 +273,32 @@ export function useStationTrend(
       if (failures === dates.length) throw new Error("The API could not load station history.");
       return { points, source: "live" as const };
     },
+  });
+}
+
+export function useStationExplanation(
+  stationId: number,
+  date: string,
+  horizon: Horizon,
+  mode: DataMode = "auto",
+) {
+  const effectiveMode = mode === "demo" && DEMO_ENABLED ? "demo" : "auto";
+  return useQuery<ExplainPayload>({
+    queryKey: queryKeys.explain(stationId, date, horizon),
+    enabled: Boolean(stationId > 0 && date && !STATIC_SNAPSHOT && effectiveMode === "auto"),
+    staleTime: 10 * 60_000,
+    retry: 1,
+    queryFn: () => fetchExplanation(stationId, date, horizon, 6),
+  });
+}
+
+export function useAlertsFeed(status?: string, mode: DataMode = "auto") {
+  const effectiveMode = mode === "demo" && DEMO_ENABLED ? "demo" : "auto";
+  return useQuery<AlertsFeedPayload>({
+    queryKey: queryKeys.alertsFeed(status),
+    enabled: Boolean(!STATIC_SNAPSHOT && effectiveMode === "auto"),
+    staleTime: 60_000,
+    retry: 1,
+    queryFn: () => fetchAlertsFeed(status, 100),
   });
 }

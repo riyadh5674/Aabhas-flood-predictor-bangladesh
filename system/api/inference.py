@@ -458,6 +458,38 @@ def predict_station_series(
     return points
 
 
+def explain_station(
+    station_id: int,
+    target_date: date | str,
+    horizon: str,
+    top_k: int = 6,
+) -> dict:
+    """Return TreeSHAP drivers for one station on a given date and horizon."""
+    model = get_model()
+    df = load_features_for_date(target_date)
+    if df.empty or "station_id" not in df.columns:
+        raise FileNotFoundError(f"No features for {_iso_date(target_date)}")
+    sub = df[pd.to_numeric(df["station_id"], errors="coerce") == int(station_id)]
+    if sub.empty:
+        raise FileNotFoundError(f"Station {station_id} not found for {_iso_date(target_date)}")
+
+    explanation = model.explain_row(sub.iloc[[0]], horizon, top_k=top_k)
+    band_info = model.risk_band(explanation["probability"], horizon)
+    return {
+        "station_id": int(station_id),
+        "date": _iso_date(target_date),
+        "horizon": horizon,
+        "probability": explanation["probability"],
+        "base_probability": explanation["base_probability"],
+        "band": band_info["band"],
+        "action": band_info["action"],
+        "threshold": band_info["threshold"],
+        "model_version": model.version,
+        "computed_at": datetime.now(timezone.utc).isoformat(),
+        "drivers": explanation["drivers"],
+    }
+
+
 def model_info() -> dict:
     """Return model metadata."""
     from system.config.model_config import PER_HORIZON_FAMILY
@@ -506,6 +538,7 @@ __all__ = [
     "predict_batch",
     "predict_all_stations",
     "predict_station_series",
+    "explain_station",
     "prediction_cache_stats",
     "model_info",
     "thresholds_info",

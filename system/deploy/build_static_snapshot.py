@@ -41,7 +41,7 @@ STATIONS_FILE = ROOT / "system" / "web" / "public" / "data" / "stations.json"
 CHUNK_SIZE = 128
 
 NOTICE = (
-    "Precomputed model guidance, refreshed daily. "
+    "Precomputed model guidance from a static snapshot. "
     "Not real-time and not an official flood warning."
 )
 
@@ -158,6 +158,42 @@ def write_trends(out: Path, dates: list[str], stations: list[dict]) -> set[int]:
     return active
 
 
+def write_replay_summary(out: Path, dates: list[str]) -> None:
+    """Write a compact daily national summary for the archived season replay.
+
+    The UI uses this single small file to draw the 90-day risk strip instead of
+    fetching 90 prediction files up front. It contains only derived statistics
+    from already-published predictions; no new model scoring takes place.
+    """
+    days = []
+    for date in dates:
+        path = out / "predictions" / f"{date}.json"
+        if not path.exists():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        entry: dict = {"date": date}
+        for horizon in HORIZONS:
+            rows = payload.get(horizon, [])
+            probs = [float(r["probability"]) for r in rows if r.get("probability") is not None]
+            elevated = sum(1 for r in rows if r.get("band") in ("high", "very_high"))
+            worst = "unknown"
+            for rank, band in ((3, "very_high"), (2, "high"), (1, "moderate"), (0, "low")):
+                if any(r.get("band") == band for r in rows):
+                    worst = band
+                    break
+            entry[horizon] = {
+                "reporting": len(probs),
+                "elevated": elevated,
+                "max_probability": max(probs) if probs else None,
+                "worst_band": worst,
+            }
+        days.append(entry)
+    dump(out / "replay.json", {"days": days})
+
+
 def remap_bands(out: Path, dates: list[str], model) -> int:
     """Recompute band/action/threshold in existing prediction files.
 
@@ -228,15 +264,23 @@ def latest_station_count(out: Path, latest_date: str | None) -> int:
     return len(payload.get(HORIZONS[0], []))
 
 
-def source_freshness() -> tuple[dict, bool]:
-    """Latest non-future per-source status and whether a critical source is stale."""
+def source_freshness(latest_date: str | None = None) -> tuple[dict, bool]:
+    """Per-source status for the snapshot's latest date, and whether a critical source is stale.
+
+    Using the status file that matches (or precedes) ``latest_date`` keeps
+    ``health.json`` consistent with the published features instead of pairing
+    newer source freshness with older predictions when a daily refresh fails.
+    """
     status_dir = ROOT / "system" / "data" / "processed" / "source_status"
     if not status_dir.exists():
         return {}, False
-    today = datetime.now(timezone.utc).date()
+    try:
+        cutoff = date_cls.fromisoformat(latest_date) if latest_date else datetime.now(timezone.utc).date()
+    except ValueError:
+        cutoff = datetime.now(timezone.utc).date()
     for path in sorted(status_dir.glob("*.json"), reverse=True):
         try:
-            if date_cls.fromisoformat(path.stem) > today:
+            if date_cls.fromisoformat(path.stem) > cutoff:
                 continue
         except ValueError:
             continue
@@ -269,7 +313,7 @@ def write_metadata(
 ) -> None:
     latest = dates[-1] if dates else None
     latest_count = latest_station_count(out, latest)
-    sources, degraded = source_freshness()
+    sources, degraded = source_freshness(latest)
     dump(
         out / "health.json",
         {
@@ -349,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         changed = remap_bands(out, dates, model)
         trend_dates = dates[-args.trend_days :] if args.trend_days > 0 else dates
         active = write_trends(out, trend_dates, stations)
+        write_replay_summary(out, trend_dates)
         write_metadata(out, dates, model, generated_at, station_count=len(active))
         print(
             f"Remapped risk bands in {changed:,} prediction file(s); "
@@ -384,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         trend_dates = dates
     active = write_trends(out, trend_dates, stations)
+    write_replay_summary(out, trend_dates)
     write_metadata(out, dates, model, generated_at, station_count=len(active))
     latest_count = latest_station_count(out, dates[-1])
 

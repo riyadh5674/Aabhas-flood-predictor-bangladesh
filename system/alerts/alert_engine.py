@@ -294,6 +294,12 @@ def write_audit_log(event: dict, audit_path: Path) -> None:
     entry["prev_hash"] = prev_hash[:16] if prev_hash else None
     with open(audit_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
+    store = _active_db_store()
+    if store is not None:
+        try:
+            store.append_audit(entry)
+        except Exception as exc:
+            logger.warning("Audit DB mirror failed: %s", exc)
 
 
 # ---------------------------------------------------------------------------
@@ -415,6 +421,46 @@ def send_webhook(alert: dict, config: dict) -> tuple[bool, str]:
         return False, f"webhook error: {e}"
 
 
+def send_telegram(alert: dict, config: dict) -> tuple[bool, str]:
+    """Send alert via Telegram Bot API (zero-cost mobile delivery)."""
+    tg_cfg = config.get("notification", {}).get("telegram", {})
+    if tg_cfg and tg_cfg.get("enabled") is False and not os.getenv("TELEGRAM_BOT_TOKEN"):
+        return False, "telegram disabled"
+
+    bot_token = (
+        os.getenv("TELEGRAM_BOT_TOKEN")
+        or _get_secret(tg_cfg.get("bot_token_secret", "telegram-bot-token"))
+    )
+    chat_id = os.getenv("TELEGRAM_CHAT_ID") or tg_cfg.get("chat_id", "")
+    timeout = tg_cfg.get("timeout_seconds", 10)
+
+    if not bot_token or not chat_id:
+        return False, "telegram config incomplete"
+
+    text = (
+        f"[Aabhas Flood Signal] {alert['alert_level'].upper()}\n"
+        f"Station: {alert['station_id']} | Date: {alert['date']} | Horizon: {alert['horizon']}\n"
+        f"Risk band: {alert['risk_band']} ({alert['probability'] * 100:.1f}%)\n"
+        f"Trigger: {alert['reason']}\n\n"
+        "Decision support only — not an official warning. FFWC advisories take precedence."
+    )
+    payload = json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8")
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    try:
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if 200 <= resp.status < 300:
+                return True, f"telegram delivered (HTTP {resp.status})"
+            return False, f"telegram HTTP {resp.status}"
+    except Exception as exc:
+        return False, f"telegram error: {exc}"
+
+
 def dispatch_alert(alert: dict, config: dict) -> dict:
     """Dispatch alert via all enabled channels. Returns delivery results."""
     results = {}
@@ -427,6 +473,10 @@ def dispatch_alert(alert: dict, config: dict) -> dict:
     if "webhook" in channels:
         ok, msg = send_webhook(alert, config)
         results["webhook"] = {"success": ok, "message": msg}
+
+    if "telegram" in channels:
+        ok, msg = send_telegram(alert, config)
+        results["telegram"] = {"success": ok, "message": msg}
     
     # Dashboard is handled via API polling / websocket (not implemented here)
     if "dashboard" in channels:
@@ -441,7 +491,35 @@ def dispatch_alert(alert: dict, config: dict) -> dict:
 
 DRAFT_DIR = ROOT / "system" / "data" / "processed" / "alerts_draft"
 APPROVED_DIR = ROOT / "system" / "data" / "processed" / "alerts_approved"
+_DEFAULT_DRAFT_DIR = DRAFT_DIR
 DEFAULT_AUDIT_LOG = "system/logs/alert_audit.jsonl"
+_DB_STORE = None
+
+
+def _active_db_store():
+    """Return DB store in production or when using default alert directories."""
+    global _DB_STORE
+    use_pg = bool(os.getenv("DATABASE_URL", "").strip())
+    if not use_pg and DRAFT_DIR != _DEFAULT_DRAFT_DIR:
+        return None
+    if _DB_STORE is None or (use_pg and not _DB_STORE.is_postgres):
+        try:
+            from system.alerts.store import AlertDBStore
+
+            _DB_STORE = AlertDBStore()
+        except Exception as exc:
+            logger.warning("AlertDBStore unavailable: %s", exc)
+            return None
+    return _DB_STORE
+
+
+def _mirror_record(alert: dict) -> None:
+    store = _active_db_store()
+    if store is not None:
+        try:
+            store.upsert_record(alert)
+        except Exception as exc:
+            logger.warning("Alert DB upsert failed: %s", exc)
 
 
 def _audit_path(config: dict) -> Path:
@@ -462,6 +540,7 @@ def _store_approved(draft_id: str, alert: dict) -> None:
     draft_path = DRAFT_DIR / f"{draft_id}.json"
     if draft_path.exists():
         draft_path.unlink()
+    _mirror_record(alert)
 
 
 def _dispatch_and_store(alert: dict, draft_id: str, config: dict) -> dict:
@@ -532,7 +611,59 @@ def create_draft(alert: dict, config: dict) -> str:
     (DRAFT_DIR / f"{draft_id}.json").write_text(
         json.dumps(alert, indent=2), encoding="utf-8"
     )
+    _mirror_record(alert)
     return draft_id
+
+
+def _load_draft(draft_id: str) -> tuple[Optional[dict], Optional[str]]:
+    """Load a draft alert from disk or DB and validate it is in draft state."""
+    draft_path = DRAFT_DIR / f"{draft_id}.json"
+    alert = None
+    if draft_path.exists():
+        alert = json.loads(draft_path.read_text(encoding="utf-8"))
+    else:
+        store = _active_db_store()
+        if store is not None:
+            alert = store.get_record(draft_id)
+    if alert is None:
+        return None, "draft not found"
+    if alert.get("status") != "draft":
+        return None, f"alert not in draft state: {alert.get('status')}"
+    return alert, None
+
+
+def reject_alert(
+    draft_id: str,
+    reviewer: str,
+    reason: str = "",
+    config: dict | None = None,
+) -> tuple[bool, str]:
+    """Reject/dismiss a draft alert and record it in the immutable audit trail."""
+    alert, err = _load_draft(draft_id)
+    if err or alert is None:
+        return False, err or "draft not found"
+
+    if config is None:
+        config = load_alert_config()
+
+    alert["status"] = "rejected"
+    alert["rejected_at"] = datetime.now(timezone.utc).isoformat()
+    alert["rejected_by"] = reviewer
+    if reason:
+        alert["rejection_reason"] = reason
+
+    write_audit_log(
+        {
+            "action": "alert_rejected",
+            "draft_id": draft_id,
+            "rejected_by": reviewer,
+            "reason": reason,
+            "alert": alert,
+        },
+        _audit_path(config),
+    )
+    _store_approved(draft_id, alert)
+    return True, "rejected"
 
 
 def approve_alert(
@@ -544,13 +675,9 @@ def approve_alert(
     and its final status becomes ``dispatched`` or ``dispatch_failed``;
     otherwise it is stored as ``approved`` for a later dispatch attempt.
     """
-    draft_path = DRAFT_DIR / f"{draft_id}.json"
-    if not draft_path.exists():
-        return False, "draft not found"
-
-    alert = json.loads(draft_path.read_text(encoding="utf-8"))
-    if alert.get("status") != "draft":
-        return False, f"alert not in draft state: {alert.get('status')}"
+    alert, err = _load_draft(draft_id)
+    if err or alert is None:
+        return False, err or "draft not found"
 
     if config is None:
         config = load_alert_config()

@@ -5,7 +5,16 @@
  * Vite dev server (or a production reverse proxy) forwards to FastAPI. That
  * keeps the API free of CORS configuration.
  */
-import type { Health, Horizon, ModelInfo, RawPrediction, RiskConfig } from "./types";
+import type { ReplayPayload } from "./replay";
+import type {
+  AlertsFeedPayload,
+  ExplainPayload,
+  Health,
+  Horizon,
+  ModelInfo,
+  RawPrediction,
+  RiskConfig,
+} from "./types";
 
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api";
 export const STATIC_SNAPSHOT = import.meta.env.VITE_AABHAS_STATIC_SNAPSHOT === "true";
@@ -51,6 +60,48 @@ async function getJson<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
 }
 
+async function postJson<T>(
+  path: string,
+  opts: RequestOptions & { headers?: Record<string, string>; body?: unknown } = {},
+): Promise<T> {
+  const { timeoutMs = 10000, signal, headers = {}, body } = opts;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      let detail = `API ${path} responded ${res.status}`;
+      try {
+        const errPayload = (await res.json()) as { detail?: string };
+        if (errPayload?.detail) detail = errPayload.detail;
+      } catch {
+        /* ignore non-JSON error body */
+      }
+      throw new ApiError(detail, res.status);
+    }
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new ApiError(message);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 export function fetchHealth(opts?: RequestOptions) {
   if (STATIC_SNAPSHOT) return getStatic<Health>("health.json", opts);
   return getJson<Health>("/health", { timeoutMs: 4000, ...opts });
@@ -67,6 +118,11 @@ export function fetchPredictions(date: string, horizon: Horizon, opts?: RequestO
     `/predict/all?date=${encodeURIComponent(date)}&horizon=${encodeURIComponent(horizon)}`,
     { timeoutMs: 12000, ...opts },
   );
+}
+
+/** Compact 90-day national summary used by the archived season replay. */
+export function fetchReplay(opts?: RequestOptions) {
+  return getStatic<ReplayPayload>("replay.json", opts);
 }
 
 export function fetchThresholds(opts?: RequestOptions) {
@@ -113,6 +169,73 @@ export function fetchStationTrendLive(
     timeoutMs: 25_000,
     ...opts,
   });
+}
+
+export function fetchExplanation(
+  stationId: number,
+  date: string,
+  horizon: Horizon,
+  topK = 6,
+  opts?: RequestOptions,
+) {
+  if (STATIC_SNAPSHOT) {
+    return Promise.reject(new ApiError("Explanations require the live inference API.", 404));
+  }
+  const query = new URLSearchParams({
+    station_id: String(stationId),
+    date,
+    horizon,
+    top_k: String(topK),
+  });
+  return getJson<ExplainPayload>(`/explain?${query.toString()}`, {
+    timeoutMs: 12_000,
+    ...opts,
+  });
+}
+
+export function fetchAlertsFeed(status?: string, limit = 100, opts?: RequestOptions) {
+  if (STATIC_SNAPSHOT) {
+    return Promise.resolve<AlertsFeedPayload>({ alerts: [], pending_count: 0, total_count: 0 });
+  }
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (status) query.set("status", status);
+  return getJson<AlertsFeedPayload>(`/alerts/feed?${query.toString()}`, {
+    timeoutMs: 8000,
+    ...opts,
+  });
+}
+
+export function approveAlertDraft(
+  draftId: string,
+  approver: string,
+  adminKey: string,
+  opts?: RequestOptions,
+) {
+  const query = new URLSearchParams({ approver });
+  return postJson<{ draft_id: string; status: string; message: string }>(
+    `/alerts/${encodeURIComponent(draftId)}/approve?${query.toString()}`,
+    {
+      headers: { "X-Admin-API-Key": adminKey },
+      ...opts,
+    },
+  );
+}
+
+export function rejectAlertDraft(
+  draftId: string,
+  reviewer: string,
+  adminKey: string,
+  reason = "",
+  opts?: RequestOptions,
+) {
+  const query = new URLSearchParams({ reviewer, reason });
+  return postJson<{ draft_id: string; status: string; message: string }>(
+    `/alerts/${encodeURIComponent(draftId)}/reject?${query.toString()}`,
+    {
+      headers: { "X-Admin-API-Key": adminKey },
+      ...opts,
+    },
+  );
 }
 
 async function getStatic<T>(path: string, opts: RequestOptions = {}): Promise<T> {

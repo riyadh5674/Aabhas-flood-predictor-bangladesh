@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, RotateCcw } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { memo, useMemo, useRef, useState } from "react";
 import { loadGeo, projectGeo } from "@/lib/geo";
 import { useMeasure } from "@/lib/hooks";
 import { aggregateRegions } from "@/lib/aggregate";
@@ -20,6 +21,53 @@ interface MapProps {
   onSelectStation?: (stationId: number) => void;
 }
 
+const StationMarker = memo(function StationMarker({
+  row,
+  x,
+  y,
+  visible,
+  level,
+  onSelectStation,
+  onSelectRegion,
+}: {
+  row: StationRisk;
+  x: number;
+  y: number;
+  visible: boolean;
+  level: MapLevel;
+  onSelectStation?: (stationId: number) => void;
+  onSelectRegion?: (region: string | null) => void;
+}) {
+  return (
+    <circle
+      className="map-station"
+      cx={x}
+      cy={y}
+      r={2.4}
+      fill={row.band === "unknown" ? "var(--faint)" : BAND_META[row.band].color}
+      opacity={visible ? 1 : 0.12}
+      stroke="var(--map-water)"
+      role={onSelectStation ? "button" : undefined}
+      tabIndex={onSelectStation ? 0 : undefined}
+      aria-label={onSelectStation ? `Open ${row.station.name} station forecast` : undefined}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (onSelectStation) onSelectStation(row.stationId);
+        else onSelectRegion?.(regionOf(row, level));
+      }}
+      onKeyDown={(event) => {
+        if (onSelectStation && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          event.stopPropagation();
+          onSelectStation(row.stationId);
+        }
+      }}
+    >
+      <title>{`${row.station.name} · ${row.probability == null ? "—" : (row.probability * 100).toFixed(1) + "%"}`}</title>
+    </circle>
+  );
+});
+
 export function BangladeshMap({
   rows,
   level,
@@ -32,9 +80,11 @@ export function BangladeshMap({
 }: MapProps) {
   const { ref, width } = useMeasure<HTMLDivElement>();
   const { t } = useI18n();
+  const reduce = useReducedMotion();
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const [view, setView] = useState({ k: 1, x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const moved = useRef(false);
   const [hover, setHover] = useState<{
@@ -100,6 +150,7 @@ export function BangladeshMap({
     (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
     drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
     moved.current = false;
+    setDragging(true);
   };
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     if (drag.current) {
@@ -111,6 +162,7 @@ export function BangladeshMap({
   };
   const onPointerUp = () => {
     drag.current = null;
+    setDragging(false);
   };
 
   const hovered = hover ? regionState(hover.region) : null;
@@ -119,7 +171,7 @@ export function BangladeshMap({
     <div
       ref={ref}
       className="map-shell"
-      style={{ height, cursor: drag.current ? "grabbing" : "default" }}
+      style={{ height, cursor: dragging ? "grabbing" : onSelectRegion ? "grab" : "default" }}
       onWheel={(event) => {
         if (!onSelectRegion) return;
         event.preventDefault();
@@ -142,7 +194,14 @@ export function BangladeshMap({
             setHover(null);
           }}
           role="group"
-          aria-label={`Bangladesh flood risk map by ${level === "adm1" ? "division" : "district"}`}
+          aria-label={`Bangladesh flood risk map by ${level === "adm1" ? "division" : "district"}. Use Tab to inspect regions, plus and minus to zoom, zero to reset.`}
+          tabIndex={onSelectRegion ? 0 : undefined}
+          onKeyDown={(event) => {
+            if (event.key === "+" || event.key === "=") { event.preventDefault(); zoomBy(1.2); }
+            else if (event.key === "-" || event.key === "_") { event.preventDefault(); zoomBy(1 / 1.2); }
+            else if (event.key === "0") { event.preventDefault(); setView({ k: 1, x: 0, y: 0 }); }
+            else if (event.key === "Escape") setHover(null);
+          }}
         >
           <defs>
             <filter id="map-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -156,7 +215,7 @@ export function BangladeshMap({
 
           <g
             transform={`translate(${view.x} ${view.y}) scale(${view.k})`}
-            style={{ transition: drag.current ? "none" : "transform 0.35s cubic-bezier(0.16,1,0.3,1)" }}
+            style={{ transition: dragging ? "none" : "transform 0.35s cubic-bezier(0.16,1,0.3,1)" }}
           >
             <path
               d={projected.graticule}
@@ -167,7 +226,7 @@ export function BangladeshMap({
               pointerEvents="none"
             />
 
-            {projected.regions.map((region) => {
+            {projected.regions.map((region, index) => {
               const { band, agg } = regionState(region.name);
               const visible = bandVisible(band);
               const isSelected = selectedRegion === region.name;
@@ -180,7 +239,8 @@ export function BangladeshMap({
                   d={region.path}
                   className={`map-region ${!visible ? "map-region--dim" : ""} ${
                     isSelected ? "map-region--active" : ""
-                  }`}
+                  } ${reduce ? "" : "map-region--enter"}`}
+                  style={reduce ? undefined : ({ "--enter-delay": `${0.05 + index * 0.016}s` } as React.CSSProperties)}
                   fill={fill}
                   fillOpacity={opacity}
                   stroke={isHovered ? "var(--text)" : undefined}
@@ -209,6 +269,12 @@ export function BangladeshMap({
                     if (moved.current) return;
                     onSelectRegion?.(isSelected ? null : region.name);
                   }}
+                  onFocus={() => setHover({
+                    region: region.name,
+                    x: region.centroid[0] * view.k + view.x,
+                    y: region.centroid[1] * view.k + view.y,
+                  })}
+                  onBlur={() => setHover(null)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
@@ -266,33 +332,16 @@ export function BangladeshMap({
               : null}
 
             {stations.map(({ row, x, y }) => (
-              <circle
+              <StationMarker
                 key={row.stationId}
-                className="map-station"
-                cx={x}
-                cy={y}
-                r={2.4}
-                fill={row.band === "unknown" ? "var(--faint)" : BAND_META[row.band].color}
-                opacity={bandVisible(row.band) ? 1 : 0.12}
-                stroke="var(--map-water)"
-                role={onSelectStation ? "button" : undefined}
-                tabIndex={onSelectStation ? 0 : undefined}
-                aria-label={onSelectStation ? `Open ${row.station.name} station forecast` : undefined}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (onSelectStation) onSelectStation(row.stationId);
-                  else onSelectRegion?.(regionOf(row, level));
-                }}
-                onKeyDown={(event) => {
-                  if (onSelectStation && (event.key === "Enter" || event.key === " ")) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onSelectStation(row.stationId);
-                  }
-                }}
-              >
-                <title>{`${row.station.name} · ${row.probability == null ? "—" : (row.probability * 100).toFixed(1) + "%"}`}</title>
-              </circle>
+                row={row}
+                x={x}
+                y={y}
+                visible={bandVisible(row.band)}
+                level={level}
+                onSelectStation={onSelectStation}
+                onSelectRegion={onSelectRegion}
+              />
             ))}
           </g>
         </svg>
@@ -321,36 +370,43 @@ export function BangladeshMap({
         </button>
       </div>
 
-      {hover && hovered ? (
-        <div
-          className="tip no-print"
-          style={{
-            position: "absolute",
-            left: Math.min(hover.x + 14, width - 190),
-            top: Math.max(hover.y - 10, 8),
-            width: 176,
-          }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium">{hover.region}</span>
-            {hovered.agg ? (
-              <span className="num text-[11px]" style={{ color: BAND_META[hovered.band].color }}>
-                {(hovered.agg.maxProbability! * 100).toFixed(1)}%
-              </span>
-            ) : null}
-          </div>
-          {hovered.agg ? (
-            <div className="mt-1.5 flex items-center justify-between">
-              <span className="text-[11px]" style={{ color: BAND_META[hovered.band].color }}>
-                {t(`band.${hovered.band}`)}
-              </span>
-              <span className="num text-[10.5px] faint">{hovered.agg.reporting} stn</span>
+      <AnimatePresence>
+        {hover && hovered ? (
+          <motion.div
+            key={hover.region}
+            className="tip no-print"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 5, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: 3, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            style={{
+              position: "absolute",
+              left: Math.min(hover.x + 14, Math.max(8, width - 190)),
+              top: Math.max(hover.y - 10, 8),
+              width: 176,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-medium">{hover.region}</span>
+              {hovered.agg ? (
+                <span className="num text-[11px]" style={{ color: BAND_META[hovered.band].color }}>
+                  {(hovered.agg.maxProbability! * 100).toFixed(1)}%
+                </span>
+              ) : null}
             </div>
-          ) : (
-            <div className="mt-1 text-[11px] muted">{t("map.noStation")}</div>
-          )}
-        </div>
-      ) : null}
+            {hovered.agg ? (
+              <div className="mt-1.5 flex items-center justify-between">
+                <span className="text-[11px]" style={{ color: BAND_META[hovered.band].color }}>
+                  {t(`band.${hovered.band}`)}
+                </span>
+                <span className="num text-[10.5px] faint">{hovered.agg.reporting} stn</span>
+              </div>
+            ) : (
+              <div className="mt-1 text-[11px] muted">{t("map.noStation")}</div>
+            )}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

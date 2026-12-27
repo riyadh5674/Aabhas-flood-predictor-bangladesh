@@ -138,33 +138,31 @@ def main() -> int:
                 print("ERROR: a critical source is stale; aborting before feature build.")
                 return 1
 
-    for d in dates:
-        dstr = d.isoformat()
-        print(f"\n{'#' * 60}")
-        print(f"Processing {dstr}")
-        print(f"{'#' * 60}")
+    start_str = min(dates).isoformat()
+    end_str = max(dates).isoformat()
+    date_strs = [d.isoformat() for d in sorted(dates)]
 
-        # Step 1: FFWC water level + NASA POWER rainfall ingestion
-        ok = run(
-            [
-                str(PYTHON),
-                "system/ingestion/run_ingestion.py",
-                "--all",
-                "--start",
-                dstr,
-                "--end",
-                dstr,
-                "--workers",
-                "8",
-            ],
-            f"Ingestion FFWC+NASA ({dstr})",
-        )
-        if not ok:
-            failures.append((dstr, "ingestion"))
-            continue
+    # Step 1: FFWC water level + NASA POWER rainfall ingestion (once for the full window)
+    ok = run(
+        [
+            str(PYTHON),
+            "system/ingestion/run_ingestion.py",
+            "--all",
+            "--start",
+            start_str,
+            "--end",
+            end_str,
+            "--workers",
+            "8",
+        ],
+        f"Ingestion FFWC+NASA ({start_str}..{end_str})",
+    )
+    if not ok:
+        failures.append((f"{start_str}..{end_str}", "ingestion"))
 
-        # Step 2: Open-Meteo rainfall for recent dates (NASA POWER has a
-        # multi-day publication lag; Open-Meteo ERA5-Land is near-real-time)
+    # Step 2: Open-Meteo rainfall for recent dates (NASA POWER has a
+    # multi-day publication lag; Open-Meteo ERA5-Land is near-real-time)
+    if not failures:
         ok = run(
             [
                 str(PYTHON),
@@ -172,46 +170,45 @@ def main() -> int:
                 "--source",
                 "open_meteo",
                 "--start",
-                dstr,
+                start_str,
                 "--end",
-                dstr,
+                end_str,
             ],
-            f"Ingestion Open-Meteo ({dstr})",
+            f"Ingestion Open-Meteo ({start_str}..{end_str})",
         )
         if not ok:
-            failures.append((dstr, "open_meteo_ingestion"))
-            continue
+            failures.append((f"{start_str}..{end_str}", "open_meteo_ingestion"))
 
-        # Step 3: Merge Open-Meteo into main rainfall CSV (takes precedence)
+    # Step 3: Merge Open-Meteo into main rainfall CSV (takes precedence)
+    if not failures:
         ok = run(
             [
                 str(PYTHON),
                 "system/ops/merge_rainfall.py",
-                "--date",
-                dstr,
+                "--start",
+                start_str,
+                "--end",
+                end_str,
             ],
-            f"Merge rainfall ({dstr})",
+            f"Merge rainfall ({start_str}..{end_str})",
         )
         if not ok:
-            failures.append((dstr, "rainfall_merge"))
-            continue
+            failures.append((f"{start_str}..{end_str}", "rainfall_merge"))
 
-# Step 4: Feature computation
+    # Step 4: Feature computation (single full-history pass for all target dates)
+    if not failures:
         feature_cmd = [
             str(PYTHON),
             "-m",
             "system.features.run_build",
-            "--start",
-            dstr,
-            "--end",
-            dstr,
+            "--dates",
+            *date_strs,
         ]
         if args.allow_degraded:
             feature_cmd.append("--allow-degraded")
-        ok = run(feature_cmd, f"Features ({dstr})")
+        ok = run(feature_cmd, f"Features ({len(date_strs)} date(s): {start_str}..{end_str})")
         if not ok:
-            failures.append((dstr, "features"))
-            continue
+            failures.append((f"{start_str}..{end_str}", "features"))
 
 # Summary
     print(f"\n{'=' * 60}")

@@ -4,6 +4,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutsSheet } from "@/components/ShortcutsSheet";
 import { cn } from "@/lib/cn";
+import { DURATION, EASE } from "@/lib/motion";
 import { useApp } from "@/state/AppProvider";
 import { BackgroundFX } from "./BackgroundFX";
 import { ContextBar } from "./ContextBar";
@@ -29,7 +30,7 @@ export function AppShell() {
       return false;
     }
   });
-  const { setPaletteOpen, paletteOpen, shortcutsOpen, setShortcutsOpen, setHorizon, dates, date, setDate } = useApp();
+  const { setPaletteOpen, paletteOpen, shortcutsOpen, setShortcutsOpen, setHorizon, horizon, dates, date, setDate } = useApp();
   const location = useLocation();
   const reduce = useReducedMotion();
 
@@ -98,6 +99,9 @@ export function AppShell() {
   return (
     <div className="relative min-h-dvh">
       <a href="#main-content" className="skip-link">Skip to content</a>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {date ? `Outlook date ${date}, lead time ${horizon}.` : ""}
+      </div>
       <BackgroundFX />
       <WelcomeIntro />
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((v) => !v)} />
@@ -123,10 +127,10 @@ export function AppShell() {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={location.pathname}
-              initial={reduce ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduce ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+              initial={reduce ? false : { opacity: 0, y: 10, filter: "blur(3px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={reduce ? undefined : { opacity: 0, y: -6, filter: "blur(2px)" }}
+              transition={{ duration: DURATION.base, ease: EASE.expo }}
             >
               <Outlet />
             </motion.div>

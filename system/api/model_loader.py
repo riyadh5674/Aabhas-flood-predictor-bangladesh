@@ -191,6 +191,91 @@ class D16Model:
         probs = pipeline.predict_proba(X)[:, 1]
         return probs
 
+    def explain_row(
+        self,
+        row_df,
+        horizon: str,
+        top_k: int = 6,
+    ) -> dict:
+        """Compute exact native TreeSHAP drivers for a single-row feature frame."""
+        import math
+        import pandas as pd
+        from system.api.explain_meta import describe_feature
+
+        if not self.is_loaded:
+            raise ModelNotLoadedError("Model not loaded. Call .load() first.")
+        if len(row_df) != 1:
+            raise ValueError(f"explain_row expects 1 row, got {len(row_df)}")
+
+        label = HORIZON_TO_LABEL[horizon]
+        pipeline = self._pipelines[label]
+
+        missing = [c for c in self._features if c not in row_df.columns]
+        if missing:
+            raise ValueError(f"Missing feature columns: {missing}")
+
+        X = row_df[self._features]
+        pre = pipeline.named_steps["pre"]
+        clf = pipeline.named_steps["clf"]
+
+        transformed_names: list[str] = []
+        for _, trans, cols in pre.transformers_:
+            if trans == "drop":
+                continue
+            if isinstance(cols, (list, tuple)):
+                transformed_names.extend(cols)
+            else:
+                transformed_names.append(cols)
+
+        Xt = pre.transform(X)
+        if hasattr(clf, "booster_"):
+            contrib = np.asarray(clf.booster_.predict(Xt, pred_contrib=True))[0]
+        elif hasattr(clf, "get_booster"):
+            import xgboost as xgb
+
+            contrib = np.asarray(clf.get_booster().predict(xgb.DMatrix(Xt), pred_contribs=True))[0]
+        else:
+            raise RuntimeError(f"Unsupported classifier for TreeSHAP: {type(clf).__name__}")
+
+        shap_vals = contrib[:-1]
+        base_logit = float(contrib[-1])
+        base_prob = float(1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, base_logit)))))
+        pred_prob = float(pipeline.predict_proba(X)[0, 1])
+
+        raw_row = X.iloc[0]
+        drivers = []
+        for fname, sval in zip(transformed_names, shap_vals):
+            val = raw_row.get(fname)
+            if pd.isna(val):
+                clean_val = None
+            elif isinstance(val, (np.floating, float)):
+                clean_val = float(val)
+            elif isinstance(val, (np.integer, int)):
+                clean_val = int(val)
+            else:
+                clean_val = str(val)
+            en_label, bn_label, unit = describe_feature(fname)
+            sv = float(sval)
+            drivers.append(
+                {
+                    "feature": fname,
+                    "label": en_label,
+                    "label_bn": bn_label,
+                    "unit": unit,
+                    "value": clean_val,
+                    "shap_value": sv,
+                    "direction": "increases_risk" if sv >= 0 else "decreases_risk",
+                }
+            )
+
+        drivers.sort(key=lambda d: abs(d["shap_value"]), reverse=True)
+        return {
+            "probability": pred_prob,
+            "base_probability": base_prob,
+            "base_logit": base_logit,
+            "drivers": drivers[: max(1, min(int(top_k), 15))],
+        }
+
     def risk_band(
         self,
         probability: float,

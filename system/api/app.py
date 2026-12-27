@@ -58,6 +58,7 @@ from system.api.inference import (
     predict_batch,
     predict_all_stations,
     predict_station_series,
+    explain_station,
     model_info,
     thresholds_info,
     prediction_cache_stats,
@@ -102,7 +103,7 @@ ADMIN_API_KEY_HEADER = "X-Admin-API-Key"
 
 # Paths served by the API. Used only for rate limiting and logging, because
 # the web client calls the same process through its /api prefix.
-_API_PREFIXES = ("/health", "/model", "/thresholds", "/dates", "/predict", "/alerts")
+_API_PREFIXES = ("/health", "/model", "/thresholds", "/dates", "/predict", "/alerts", "/explain")
 
 
 class SlidingWindowLimiter:
@@ -181,7 +182,7 @@ if ALLOWED_ORIGINS:
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Accept", "Content-Type", "X-Request-ID"],
+        allow_headers=["Accept", "Content-Type", "X-Request-ID", "X-Admin-API-Key"],
         max_age=600,
     )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -359,6 +360,30 @@ class TrendResponse(BaseModel):
     points: list[PredictResponse]
 
 
+class ExplainDriver(BaseModel):
+    feature: str
+    label: str
+    label_bn: str
+    unit: str
+    value: Optional[float | int | str] = None
+    shap_value: float
+    direction: str
+
+
+class ExplainResponse(BaseModel):
+    station_id: int
+    date: str
+    horizon: str
+    probability: float
+    base_probability: float
+    band: str
+    action: str
+    threshold: float
+    model_version: str
+    computed_at: str
+    drivers: list[ExplainDriver]
+
+
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
@@ -522,6 +547,28 @@ def predict_single(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.get("/explain", response_model=ExplainResponse, tags=["inference"])
+def explain_single(
+    station_id: int = Query(..., description="FFWC station ID"),
+    date: str = Query(..., description="Target date (YYYY-MM-DD)"),
+    horizon: str = Query("24h", pattern="^(24h|48h|72h)$", description="Forecast horizon"),
+    top_k: int = Query(6, ge=1, le=15, description="Number of top TreeSHAP drivers"),
+):
+    """Explain a single station prediction using exact native TreeSHAP drivers."""
+    d = _validate_date(date)
+    _validate_horizon(horizon)
+    try:
+        payload = explain_station(station_id, d, horizon, top_k=top_k)
+        return JSONResponse(
+            payload,
+            headers={"Cache-Control": "public, max-age=120, stale-while-revalidate=600"},
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @app.post("/predict/batch", response_model=BatchPredictResponse, tags=["inference"])
 def predict_batch_endpoint(req: BatchPredictRequest):
     """Predict flood probabilities for multiple stations on a given date/horizon."""
@@ -530,6 +577,28 @@ def predict_batch_endpoint(req: BatchPredictRequest):
     try:
         results = predict_batch(req.station_ids, d, req.horizon)
         return BatchPredictResponse(results=results)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/explain", response_model=ExplainResponse, tags=["inference"])
+def explain_single(
+    station_id: int = Query(..., description="FFWC station ID"),
+    date: str = Query(..., description="Target date (YYYY-MM-DD)"),
+    horizon: str = Query("24h", pattern="^(24h|48h|72h)$", description="Forecast horizon"),
+    top_k: int = Query(6, ge=1, le=15, description="Number of top TreeSHAP drivers"),
+):
+    """Explain a single station prediction using exact native TreeSHAP drivers."""
+    d = _validate_date(date)
+    _validate_horizon(horizon)
+    try:
+        payload = explain_station(station_id, d, horizon, top_k=top_k)
+        return JSONResponse(
+            payload,
+            headers={"Cache-Control": "public, max-age=120, stale-while-revalidate=600"},
+        )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
@@ -548,6 +617,28 @@ def predict_all(
         df = predict_all_stations(d, horizon)
         return JSONResponse(
             df.to_dict("records"),
+            headers={"Cache-Control": "public, max-age=120, stale-while-revalidate=600"},
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/explain", response_model=ExplainResponse, tags=["inference"])
+def explain_single(
+    station_id: int = Query(..., description="FFWC station ID"),
+    date: str = Query(..., description="Target date (YYYY-MM-DD)"),
+    horizon: str = Query("24h", pattern="^(24h|48h|72h)$", description="Forecast horizon"),
+    top_k: int = Query(6, ge=1, le=15, description="Number of top TreeSHAP drivers"),
+):
+    """Explain a single station prediction using exact native TreeSHAP drivers."""
+    d = _validate_date(date)
+    _validate_horizon(horizon)
+    try:
+        payload = explain_station(station_id, d, horizon, top_k=top_k)
+        return JSONResponse(
+            payload,
             headers={"Cache-Control": "public, max-age=120, stale-while-revalidate=600"},
         )
     except FileNotFoundError as exc:
@@ -592,6 +683,28 @@ def predict_trend(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.get("/explain", response_model=ExplainResponse, tags=["inference"])
+def explain_single(
+    station_id: int = Query(..., description="FFWC station ID"),
+    date: str = Query(..., description="Target date (YYYY-MM-DD)"),
+    horizon: str = Query("24h", pattern="^(24h|48h|72h)$", description="Forecast horizon"),
+    top_k: int = Query(6, ge=1, le=15, description="Number of top TreeSHAP drivers"),
+):
+    """Explain a single station prediction using exact native TreeSHAP drivers."""
+    d = _validate_date(date)
+    _validate_horizon(horizon)
+    try:
+        payload = explain_station(station_id, d, horizon, top_k=top_k)
+        return JSONResponse(
+            payload,
+            headers={"Cache-Control": "public, max-age=120, stale-while-revalidate=600"},
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 # ---------------------------------------------------------------------------
 # Alerts
 # ---------------------------------------------------------------------------
@@ -607,10 +720,13 @@ class AlertResponse(BaseModel):
     alert_level: str
     triggered_at: str
     reason: str
-    status: str  # draft, approved, dispatched
+    status: str  # draft, approved, dispatched, dispatch_failed, rejected
     approved_at: Optional[str] = None
     approved_by: Optional[str] = None
     dispatched_at: Optional[str] = None
+    rejected_at: Optional[str] = None
+    rejected_by: Optional[str] = None
+    rejection_reason: Optional[str] = None
     delivery: Optional[dict] = None
 
 
@@ -622,12 +738,12 @@ class AlertsListResponse(BaseModel):
 
 @app.get("/alerts/feed", response_model=AlertsListResponse, tags=["alerts"])
 def get_alerts(
-    status: Optional[str] = Query(None, description="Filter by status: draft, approved, dispatched, dispatch_failed"),
+    status: Optional[str] = Query(None, description="Filter by status: draft, approved, dispatched, dispatch_failed, rejected"),
     limit: int = Query(100, ge=1, le=500, description="Max results"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
 ):
     """Get alert records with optional status filter."""
-    allowed_status = {"draft", "approved", "dispatched", "dispatch_failed"}
+    allowed_status = {"draft", "approved", "dispatched", "dispatch_failed", "rejected"}
     if status is not None and status not in allowed_status:
         raise HTTPException(
             status_code=400,
@@ -635,13 +751,19 @@ def get_alerts(
         )
 
     try:
-        from system.alerts.alert_engine import DRAFT_DIR, APPROVED_DIR
+        from system.alerts.alert_engine import DRAFT_DIR, APPROVED_DIR, _active_db_store
     except ImportError:
         raise HTTPException(status_code=503, detail="Alert engine not available")
 
     # Keyed by draft_id so a record that appears in both directories (for
     # example during a crash between write and unlink) is only returned once.
     records: dict[str, dict] = {}
+    store = _active_db_store()
+    if store is not None and store.is_postgres:
+        for alert in store.list_records():
+            key = alert.get("draft_id")
+            if key:
+                records[key] = alert
     for directory in (DRAFT_DIR, APPROVED_DIR):
         if not directory.exists():
             continue
@@ -682,6 +804,24 @@ def approve_alert(draft_id: str, approver: str = Query(..., description="Approve
         raise HTTPException(status_code=503, detail="Alert engine not available")
     
     ok, msg = approve_alert(draft_id, approver)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"draft_id": draft_id, "status": msg, "message": f"Alert {msg}"}
+
+
+@app.post("/alerts/{draft_id}/reject", tags=["alerts"], dependencies=[Depends(require_admin_key)])
+def reject_alert_endpoint(
+    draft_id: str,
+    reviewer: str = Query(..., description="Reviewer identifier"),
+    reason: str = Query("", description="Reason for rejecting the draft"),
+):
+    """Reject/dismiss a draft alert (admin only)."""
+    try:
+        from system.alerts.alert_engine import reject_alert
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Alert engine not available")
+
+    ok, msg = reject_alert(draft_id, reviewer, reason=reason)
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
     return {"draft_id": draft_id, "status": msg, "message": f"Alert {msg}"}

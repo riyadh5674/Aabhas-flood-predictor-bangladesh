@@ -98,8 +98,8 @@ history is disclosed rather than simplified.
 | Out-of-fold calibration error (ECE) | **0.0031** |
 | Leakage control | 7-day embargo, station-disjoint folds, banned-feature assertions |
 | Robustness | Beats persistence on **63 / 63** spatial cell × horizon points |
-| Automated checks | **89 Python + 21 frontend tests**, frozen-evidence check **13 / 13** |
-| Data coverage | **2,622** feature dates (2017-01-01 → 2026-11-10); **133** stations in the dataset; **81** with predictions on the latest snapshot date and **127** in the 90-day trend window |
+| Automated checks | **89 Python + 24 frontend tests**, frozen-evidence check **13 / 13** |
+| Data coverage | **2,622** feature dates (2017-01-01 → 2026-11-10); **133** stations in the dataset; **75** with predictions on the latest snapshot date and **127** in the 90-day trend window |
 
 The full scientific case — validity, calibration, ablations, error analysis and the incident
 that motivated the quality gate — is in
@@ -122,6 +122,26 @@ Any future test read must be pre-registered and added to the ledger.
 3. **Leakage discipline** — most flood-ML demos report inflated scores from label-window leakage. Aabhas documents and tests against it.
 4. **Operational honesty** — source-freshness telemetry, a hard quality gate, a frozen model and a human-in-the-loop alert workflow.
 5. **Deployable on free infrastructure** — a static snapshot for the public, a FastAPI service for a live demo, one Docker image for a paid host.
+
+### Public web experience
+
+The React/PWA frontend (`system/web`) is built around a unified motion language,
+dark/light themes, English/Bengali switching, reduced-motion support and keyboard
+shortcuts (`⌘K`, `?`, `1/2/3`, `Alt+←/→`):
+
+- **Archived Season Replay** — a 90-day real-data timeline scrubber with play/pause
+  and speed controls over the precomputed snapshot (`replay.json`).
+- **My Stations** — bookmark stations from the map, directory or station detail;
+  saved locally in the browser with a personal outlook strip on the home page.
+- **Data Provenance Inspector** — open from the freshness banner or status pill to
+  see per-source last dates and SLA, frozen D16 model identity and raw `health.json`.
+- **Outlook Briefing** — data-derived plain-language summary with copy-to-clipboard
+  and a clean printable one-page PDF/print sheet carrying the prototype disclaimer.
+- **Region intelligence** — division/district drill-down with a 30-day regional
+  probability trend and band breakdown from real station trend files.
+
+See [`docs/WEB_EXPERIENCE_ROADMAP.md`](docs/WEB_EXPERIENCE_ROADMAP.md) for the
+research, ordered plan and non-negotiables behind these upgrades.
 
 ---
 
@@ -273,6 +293,7 @@ Current verified state (2026-11-10): **89/89 Python tests**, **21/21 frontend te
 |---|---|
 | [docs/FREE_TIER_OPERATIONS.md](docs/FREE_TIER_OPERATIONS.md) | What runs free, what is manual, and the exact GitHub Actions / Render / Pages setup |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Full runbook: Render, Docker, CI/CD, daily refresh, troubleshooting |
+| [docs/NO_KEY_DEMO_RUNBOOK.md](docs/NO_KEY_DEMO_RUNBOOK.md) | Polished public demo before `FFWC_INTERNAL_KEY`: snapshot honesty, rebuild, verification and publish commands |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, data contracts, deployment topology, security controls |
 | [reports/phase43_final_evaluation.md](reports/phase43_final_evaluation.md) | Scientific validity assessment |
 | [reports/phase45_thesis.md](reports/phase45_thesis.md) | Thesis-style research report |
@@ -281,6 +302,7 @@ Current verified state (2026-11-10): **89/89 Python tests**, **21/21 frontend te
 | [docs/DUTY_OFFICER_PROCESS.md](docs/DUTY_OFFICER_PROCESS.md) | Alert review, approval and escalation runbook |
 | [docs/PITCH.md](docs/PITCH.md) | Partner / investor brief: problem, product, evidence, roadmap |
 | [docs/DEMO.md](docs/DEMO.md) | 5-minute demo script and stakeholder talking points |
+| [docs/WEB_EXPERIENCE_ROADMAP.md](docs/WEB_EXPERIENCE_ROADMAP.md) | Frontend research, ordered upgrade plan and honesty invariants |
 | [REPRODUCE.md](REPRODUCE.md) | Paper reproduction levels A–E and freeze verification |
 | [FLAWS.md](FLAWS.md) | Hardening status, resolved issues, remaining risks |
 | [models/README.md](models/README.md) | Which model binaries are retained, and the D17 retraction |

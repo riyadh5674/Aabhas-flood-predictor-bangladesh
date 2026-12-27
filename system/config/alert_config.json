@@ -45,6 +45,12 @@
       "secret": "webhook-secret",
       "timeout_seconds": 10
     },
+    "telegram": {
+      "enabled": false,
+      "chat_id": "",
+      "bot_token_secret": "telegram-bot-token",
+      "timeout_seconds": 10
+    },
     "dashboard": {
       "enabled": true
     }

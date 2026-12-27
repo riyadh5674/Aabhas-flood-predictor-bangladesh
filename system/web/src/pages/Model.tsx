@@ -2,6 +2,7 @@ import { Cpu, BarChart3, Layers, FileText, ShieldCheck, Activity } from "lucide-
 import { useApp } from "@/state/AppProvider";
 import { useI18n } from "@/state/i18n";
 import { useModelInfo, useRiskConfig } from "@/lib/queries";
+import { STATIC_SNAPSHOT } from "@/lib/api";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Reveal } from "@/components/ui/Reveal";
@@ -26,7 +27,7 @@ export function ModelPage() {
           title="Model card"
           description={
             <>
-              Frozen D16 inference artifact. Thresholds and risk bands come from the live API when available; if the API is unavailable, the app shows unavailable state instead of substituting fake forecasts.
+              Frozen D16 inference artifact. Thresholds and risk bands come from the API or precomputed snapshot; if neither is available, the app shows an unavailable state instead of substituting fake forecasts.
             </>
           }
           actions={<StatusPill compact />}
@@ -38,7 +39,7 @@ export function ModelPage() {
           <StatCard label="Model version" value={info.data?.version ?? (info.isError ? "Unavailable" : "Loading")} unit="frozen artefact" icon={Cpu} />
           <StatCard label="Feature set" value="FULL_V2" unit={info.data?.n_features ? String(info.data.n_features) + " features" : "110 features"} icon={BarChart3} />
           <StatCard label="Seed" value={String(info.data?.seed ?? 20261008)} unit="deterministic" icon={Layers} />
-          <StatCard label="Status" value={info.data?.loaded_at != null ? "Loaded" : info.isError ? "Unavailable" : "Checking"} unit={dataMode === "demo" ? "Demo forecasts · model not used" : info.isError ? "API request failed" : "API model metadata"} icon={ShieldCheck} />
+          <StatCard label="Status" value={info.data?.loaded_at != null ? "Loaded" : info.isError ? "Unavailable" : "Checking"} unit={dataMode === "demo" ? "Demo forecasts · model not used" : info.isError ? "Metadata request failed" : STATIC_SNAPSHOT ? "Precomputed snapshot metadata" : "API model metadata"} icon={ShieldCheck} />
         </div>
       </Reveal>
 
@@ -107,8 +108,7 @@ export function ModelPage() {
                 );
               })}
               <p className="mt-3 text-[11.5px] leading-relaxed muted">
-                The 48 h and 72 h schemes have no <code className="text-[11px]">very_high</code> band per the frozen config —
-                their top band is <code className="text-[11px]">high</code>.
+                All three horizons use the same four cost-derived bands (Low, Watch, High, Very high) from the frozen D16 configuration.
               </p>
             </div>
           </Card>

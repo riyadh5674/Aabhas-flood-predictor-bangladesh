@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Compass, Clock, MapPin, AlertTriangle } from "lucide-react";
-import { useStationTrend } from "@/lib/queries";
+import { useStationExplanation, useStationTrend } from "@/lib/queries";
 import { BAND_META } from "@/lib/risk";
 import { pctPoints, dayMonth, dec, meters, longDate } from "@/lib/format";
+import { STATIC_SNAPSHOT } from "@/lib/api";
 import type { Horizon, Station, StationRisk } from "@/lib/types";
 import { loadStations } from "@/lib/stations";
 import { useApp } from "@/state/AppProvider";
@@ -11,6 +12,7 @@ import { useI18n } from "@/state/i18n";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Reveal } from "@/components/ui/Reveal";
+import { PinButton } from "@/components/ui/PinButton";
 import { Segmented } from "@/components/ui/Segmented";
 import { ProbabilityGauge } from "@/components/viz/ProbabilityGauge";
 import { Sparkline } from "@/components/viz/Sparkline";
@@ -25,7 +27,7 @@ const HORIZON_OPTIONS = ["24h", "48h", "72h"].map((h) => ({ value: h, label: h.r
 export function StationDetailPage() {
   const { stationId: rawId } = useParams<{ stationId: string }>();
   const stationId = Number(rawId);
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { date, dates, horizon, setHorizon, dataMode } = useApp();
 
   return <StationDetailView stationId={stationId} date={date} dates={dates} horizon={horizon} setHorizon={setHorizon} dataMode={dataMode} />;
@@ -46,7 +48,7 @@ function StationDetailView({
   setHorizon: (h: Horizon) => void;
   dataMode: "auto" | "demo";
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [station, setStation] = useState<Station | null>(null);
   const [stationLoading, setStationLoading] = useState(true);
   const [stationError, setStationError] = useState<Error | null>(null);
@@ -61,6 +63,12 @@ function StationDetailView({
     return available;
   }, [dates, date]);
   const trend = useStationTrend(station ?? undefined, trendDates, horizon, dataMode);
+  const explanation = useStationExplanation(
+    stationId,
+    (trend.data?.points.filter((p) => p.probability != null).at(-1)?.date ?? date),
+    horizon,
+    dataMode,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -138,6 +146,7 @@ function StationDetailView({
           actions={
             <>
               <StatusPill compact />
+              <PinButton stationId={stationId} label={station.name} />
               <button
                 type="button"
                 className="icon-btn"
@@ -202,6 +211,75 @@ function StationDetailView({
                   }}
                 />
               </div>
+            </Card>
+
+            <Card className="p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="display text-[16px]">{t("explain.title")}</h3>
+                {explanation.data ? (
+                  <span className="num text-[11px] muted">
+                    Baseline {(explanation.data.base_probability * 100).toFixed(1)}%
+                  </span>
+                ) : null}
+              </div>
+              {STATIC_SNAPSHOT || dataMode === "demo" ? (
+                <p className="text-[12px] muted m-0">
+                  Live per-station TreeSHAP feature drivers are available when connected to the inference API.
+                </p>
+              ) : explanation.isLoading ? (
+                <div className="space-y-2">
+                  <div className="skel h-3 w-3/4" />
+                  <div className="skel h-3 w-2/3" />
+                  <div className="skel h-3 w-1/2" />
+                </div>
+              ) : explanation.data?.drivers?.length ? (
+                <div className="space-y-2.5">
+                  {(() => {
+                    const maxAbs = Math.max(
+                      0.05,
+                      ...explanation.data.drivers.map((d) => Math.abs(d.shap_value)),
+                    );
+                    return explanation.data.drivers.map((driver) => {
+                      const up = driver.direction === "increases_risk";
+                      const barColor = up ? "var(--band-high)" : "var(--band-low)";
+                      const widthPct = Math.min(100, (Math.abs(driver.shap_value) / maxAbs) * 100);
+                      const valText =
+                        driver.value == null
+                          ? "—"
+                          : typeof driver.value === "number"
+                            ? `${Number.isInteger(driver.value) ? driver.value : driver.value.toFixed(2)}${driver.unit ? ` ${driver.unit}` : ""}`
+                            : String(driver.value);
+                      return (
+                        <div key={driver.feature} className="space-y-1">
+                          <div className="flex items-center justify-between gap-3 text-[12px]">
+                            <span className="font-medium truncate">
+                              {lang === "bn" ? driver.label_bn : driver.label}
+                            </span>
+                            <span className="flex items-center gap-2 shrink-0 num text-[11px]">
+                              <span className="muted">{valText}</span>
+                              <span style={{ color: barColor }}>
+                                {driver.shap_value >= 0 ? "+" : ""}
+                                {driver.shap_value.toFixed(3)}
+                              </span>
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: "var(--surface-3)" }}>
+                            <div
+                              className="h-full rounded-full"
+                              style={{ width: `${widthPct}%`, background: barColor }}
+                              title={up ? t("explain.increases") : t("explain.decreases")}
+                            />
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              ) : (
+                <p className="text-[12px] muted m-0">
+                  Feature-driver breakdown is unavailable for this station date.
+                </p>
+              )}
             </Card>
 
             <Card className="p-5">

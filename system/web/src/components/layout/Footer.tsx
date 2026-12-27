@@ -95,7 +95,7 @@ export function Footer() {
             </ul>
             <div className="mt-4 flex items-center gap-2">
               <Github size={13} className="faint" />
-              <span className="text-[11.5px] faint">Research build · not a public service</span>
+              <span className="text-[11.5px] faint">Public demo · research prototype</span>
             </div>
           </div>
         </div>

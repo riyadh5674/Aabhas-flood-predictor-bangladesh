@@ -125,10 +125,11 @@ def fetch_nasa_power(
     done_frames: list[pd.DataFrame] = []
     if PART.exists():
         done = pd.read_csv(PART, parse_dates=["date"])
-        complete = done.groupby("station_id")["date"].nunique()
+        in_win = done[(done["date"] >= pd.Timestamp(start)) & (done["date"] <= pd.Timestamp(end))]
+        complete = in_win.groupby("station_id")["date"].nunique()
         keep = complete[complete >= expected].index.tolist()
         if keep:
-            done_frames.append(done[done["station_id"].isin(keep)])
+            done_frames.append(in_win[in_win["station_id"].isin(keep)])
             print(f"resuming: {len(keep)} stations already complete")
         st = st[~st["id"].isin(keep)]
 
@@ -247,8 +248,17 @@ def fetch_openmeteo_batch(
         print("no Open-Meteo data fetched")
         return pd.DataFrame()
 
-    all_df = pd.concat(frames, ignore_index=True).sort_values(["station_id", "date"])
+    all_df = pd.concat(frames, ignore_index=True)
     out_file = OUT_DIR / "era5land_station_daily.csv"
+    if out_file.exists():
+        existing = pd.read_csv(out_file, parse_dates=["date"])
+        all_df = pd.concat([existing, all_df], ignore_index=True)
+    all_df["date"] = pd.to_datetime(all_df["date"])
+    all_df = (
+        all_df.drop_duplicates(subset=["station_id", "date"], keep="last")
+        .sort_values(["station_id", "date"])
+        .reset_index(drop=True)
+    )
     all_df.to_csv(out_file, index=False)
     import hashlib
 

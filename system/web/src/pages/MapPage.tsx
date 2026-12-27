@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, LocateFixed, Map as MapIcon, MapPinned, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, FileText, LocateFixed, Map as MapIcon, MapPinned, SlidersHorizontal } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSearchParams } from "react-router-dom";
 import { usePredictions } from "@/lib/queries";
+import { STATIC_SNAPSHOT } from "@/lib/api";
 import { aggregateRegions } from "@/lib/aggregate";
 import { BAND_META, SEVERITY } from "@/lib/risk";
 import { pctPoints } from "@/lib/format";
 import type { Band, MapLevel } from "@/lib/types";
 import { useApp } from "@/state/AppProvider";
 import { useI18n } from "@/state/i18n";
+import { useBriefing } from "@/state/BriefingProvider";
 import { BangladeshMap } from "@/components/map/BangladeshMap";
+import { RegionPulse } from "@/components/map/RegionPulse";
+import { SeasonReplay } from "@/components/replay/SeasonReplay";
 import { BandChip } from "@/components/ui/BandChip";
 import { Card } from "@/components/ui/Card";
+import { SwapValue } from "@/components/ui/MotionPrimitives";
+import { PinButton } from "@/components/ui/PinButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 const BANDS: Band[] = ["very_high", "high", "moderate", "low", "unknown"];
@@ -20,6 +26,7 @@ const bandLabel: Record<Band, string> = { very_high: "Very high", high: "High", 
 export function MapPage() {
   const { t } = useI18n();
   const { date, horizon, dataMode } = useApp();
+  const { open: openBriefing } = useBriefing();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [level, setLevel] = useState<MapLevel>("adm1");
@@ -51,7 +58,7 @@ export function MapPage() {
         eyebrow="Explore Bangladesh"
         title="Flood risk, on the map."
         description={<>See which river stations are reporting elevated risk. Select a division or district to explore nearby stations. Latest model features: <span className="num">{date || "—"}</span>.</>}
-        actions={<span className={`source-badge source-badge--${result.data?.source ?? (result.isError ? "error" : "loading")}`}><span />{result.data?.source === "demo" ? "Sample outlook" : result.data?.source === "live" ? "Model output" : result.isError ? "Forecast unavailable" : "Loading outlook"}</span>}
+        actions={<div className="flex flex-wrap items-center gap-2"><button type="button" className="btn btn--sm btn--soft" disabled={!rows.length} onClick={() => openBriefing(rows, horizon)}><FileText size={14} /> Briefing</button><span className={`source-badge source-badge--${result.data?.source ?? (result.isError ? "error" : "loading")}`}><span />{result.data?.source === "demo" ? "Sample outlook" : result.data?.source === "snapshot" ? "Precomputed snapshot" : result.data?.source === "live" ? "Model output" : result.isError ? "Forecast unavailable" : "Loading outlook"}</span></div>}
       />
 
       {result.isError && <div className="map-request-error" role="alert">
@@ -61,13 +68,15 @@ export function MapPage() {
       </div>}
       {!date && <div className="map-request-error" role="status">
         <strong>No forecast dates are available.</strong>
-        <span>Connect the Aabhas API and confirm that the model feature store is available.</span>
+        <span>{STATIC_SNAPSHOT ? "This snapshot has no forecast dates available." : "Connect the Aabhas API and confirm that the model feature store is available."}</span>
       </div>}
+
+      {STATIC_SNAPSHOT && <SeasonReplay horizon={horizon} />}
 
       <section className="map-workspace" aria-label="Interactive Bangladesh flood risk map">
         <div className="map-workspace__main">
           <div className="map-toolbar">
-            <div className="map-toolbar__location"><span className="map-toolbar__icon"><MapPinned size={17} /></span><span><strong>{selected?.name ?? "Bangladesh"}</strong><small>{result.isError ? "Forecast unavailable" : result.isLoading || !date ? "Loading forecast data…" : selected ? `${selected.reporting} stations reporting · ${selected.elevated} elevated` : `${reporting} of ${rows.length} stations reporting · ${elevated} elevated`}</small></span></div>
+            <div className="map-toolbar__location"><span className="map-toolbar__icon"><MapPinned size={17} /></span><span><strong>{selected?.name ?? "Bangladesh"}</strong><SwapValue valueKey={`${date}-${horizon}-${selected?.name ?? "all"}-${result.isLoading}`}><small>{result.isError ? "Forecast unavailable" : result.isLoading || !date ? "Loading forecast data…" : selected ? `${selected.reporting} stations reporting · ${selected.elevated} elevated` : `${reporting} of ${rows.length} stations reporting · ${elevated} elevated`}</small></SwapValue></span></div>
             <div className="map-toolbar__controls" role="group" aria-label="Map detail level">
               <button type="button" className={level === "adm1" ? "map-level is-active" : "map-level"} onClick={() => { setLevel("adm1"); chooseRegion(null); }}>Divisions</button>
               <button type="button" className={level === "adm2" ? "map-level is-active" : "map-level"} onClick={() => { setLevel("adm2"); chooseRegion(null); }}>Districts</button>
@@ -87,7 +96,7 @@ export function MapPage() {
             {activeBands.length > 0 && <button type="button" className="map-clear" onClick={() => setActiveBands([])}>Clear</button>}
             <span className="map-gesture">Drag to move · scroll to zoom</span>
           </div>
-          <div className="map-data-note">{result.data?.source === "demo" ? "Illustrative sample values · not a live forecast" : result.data?.source === "live" ? `Forecast horizon: ${horizon} · ${date}` : "No forecast values are shown until the API responds."} <span>·</span> Area shading summarizes the highest station risk; it is not a flood extent map.</div>
+          <div className="map-data-note">{result.data?.source === "demo" ? "Illustrative sample values · not a live forecast" : result.data?.source === "snapshot" ? `Precomputed D16 outlook for ${horizon} · ${date} · archived snapshot, not real-time or an official warning` : result.data?.source === "live" ? `Forecast horizon: ${horizon} · ${date}` : result.isError ? "No forecast values are shown when a forecast fails to load." : "No forecast values are shown until data loads."} <span>·</span> Area shading summarizes the highest station risk; it is not a flood extent map.</div>
         </div>
 
         <aside className="map-workspace__side">
@@ -105,23 +114,25 @@ export function MapPage() {
               ))}
               {!selected && rankedRegions.length === 0 && <p className="map-empty">No regional data is available for this date.</p>}
             </div>
+            {selected && STATIC_SNAPSHOT && <RegionPulse region={selected} horizon={horizon} />}
             {selected && <button type="button" className="map-back-link" onClick={() => chooseRegion(null)}>← All areas</button>}
           </Card>
 
           <Card className="map-side-card map-side-card--stations">
             <div className="map-side-card__heading"><div><div className="micro">{selected ? "Local stations" : "Station watch"}</div><h2>{activeBands.length ? "Filtered stations" : "Highest signals"}</h2></div><span className="station-count">{focusRows.filter((row) => activeBands.length === 0 || activeBands.includes(row.band)).length}</span></div>
             <div className="station-watch-list">
-              {visibleRows.map((row) => <button key={row.stationId} type="button" className="station-watch-row" onClick={() => navigate(`/stations/${row.stationId}`)}>
+              {visibleRows.map((row) => <div key={row.stationId} role="button" tabIndex={0} className="station-watch-row" onClick={() => navigate(`/stations/${row.stationId}`)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate(`/stations/${row.stationId}`); } }}>
                 <span className="station-watch-row__band" style={{ background: BAND_META[row.band].color }} />
                 <span className="station-watch-row__copy"><strong>{row.station.name}</strong><small>{row.station.river || row.station.district} · {row.station.district}</small></span>
                 <span className="station-watch-row__risk"><strong style={{ color: BAND_META[row.band].color }}>{row.probability == null ? "—" : `${pctPoints(row.probability, 1)}%`}</strong><small>{t(`band.${row.band}`)}</small></span>
+                <PinButton stationId={row.stationId} label={row.station.name} compact />
                 <ArrowUpRight size={14} className="station-watch-row__arrow" />
-              </button>)}
+              </div>)}
               {visibleRows.length === 0 && <p className="map-empty">No stations match these filters here.</p>}
             </div>
             <Link className="map-all-stations" to={selected ? `/stations?district=${encodeURIComponent(selected.name)}` : "/stations"}>Browse all stations <ArrowUpRight size={14} /></Link>
           </Card>
-          <div className="map-trust"><strong>About this outlook</strong><p>Station forecasts are model estimates. They don’t replace FFWC alerts or local emergency advice.</p></div>
+          <div className="map-trust"><strong>About this outlook</strong><p>{result.data?.source === "snapshot" ? "These are precomputed D16 model estimates from an archived snapshot, not live river observations. They don’t replace FFWC alerts or local emergency advice." : "Station forecasts are model estimates. They don’t replace FFWC alerts or local emergency advice."}</p></div>
         </aside>
       </section>
     </div>

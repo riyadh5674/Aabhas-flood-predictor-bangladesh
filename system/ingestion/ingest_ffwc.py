@@ -27,6 +27,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -210,6 +211,133 @@ def summary() -> pd.DataFrame:
     return df
 
 
+def import_csv(
+    csv_path: Path,
+    stations_file: Path | None = None,
+    wl_dir: Path | None = None,
+    manifest: ProvenanceManifest | None = None,
+    default_date: str | None = None,
+) -> int:
+    """Import an official FFWC water-level CSV/bulletin export into the raw store.
+
+    Accepts flexible column names commonly seen in FFWC exports/bulletins:
+      - station ID: ``st_id``, ``station_id``, ``id`` (or matched by ``name`` / ``station_name``)
+      - timestamp/date: ``wl_date``, ``date``, ``observed_at``, ``timestamp``
+      - water level: ``waterlevel``, ``water_level``, ``wl``, ``wl_m``
+      - danger level (optional): ``dangerlevel``, ``danger_level``
+
+    Does not fabricate readings; applies standard QC rules before writing
+    per-station-year CSVs and updating the provenance manifest.
+    """
+    stations_csv = stations_file or STATIONS_FILE
+    out_dir = wl_dir or WL_DIR
+    prov = manifest or MANIFEST
+
+    if not csv_path.exists():
+        raise FileNotFoundError(f"FFWC CSV not found: {csv_path}")
+    raw = pd.read_csv(csv_path)
+    if raw.empty:
+        print("CSV is empty; nothing imported.")
+        return 0
+
+    col_map = {c.strip().lower(): c for c in raw.columns}
+
+    def _pick(*names: str) -> str | None:
+        for n in names:
+            if n in col_map:
+                return col_map[n]
+        return None
+
+    wl_col = _pick("waterlevel", "water_level", "wl", "wl_m")
+    if not wl_col:
+        raise ValueError("CSV must contain a water-level column (waterlevel, water_level, wl, or wl_m)")
+
+    stations_df = pd.read_csv(stations_csv) if stations_csv.exists() else pd.DataFrame()
+    name_to_id: dict[str, int] = {}
+    id_to_dl: dict[int, float] = {}
+    if not stations_df.empty:
+        for _, row in stations_df.iterrows():
+            sid = int(row["id"])
+            if pd.notna(row.get("name")):
+                name_to_id[str(row["name"]).strip().lower()] = sid
+            if pd.notna(row.get("dangerlevel")):
+                try:
+                    id_to_dl[sid] = float(row["dangerlevel"])
+                except (TypeError, ValueError):
+                    pass
+
+    sid_col = _pick("st_id", "station_id", "id")
+    name_col = _pick("station_name", "name", "station")
+    if sid_col:
+        st_ids = pd.to_numeric(raw[sid_col], errors="coerce")
+    elif name_col and name_to_id:
+        st_ids = raw[name_col].astype(str).str.strip().str.lower().map(name_to_id)
+    else:
+        raise ValueError("CSV must contain st_id/station_id/id or matchable station name")
+
+    date_col = _pick("wl_date", "observed_at", "timestamp", "date")
+    if date_col:
+        ts_raw = raw[date_col].astype(str).str.strip()
+    elif default_date:
+        ts_raw = pd.Series([default_date] * len(raw), index=raw.index)
+    else:
+        raise ValueError("CSV must contain wl_date/date/observed_at/timestamp or pass --default-date")
+
+    # Normalize timestamps to UTC ISO Z. Date-only strings become YYYY-MM-DDT06:00:00Z.
+    ts_parsed = pd.to_datetime(ts_raw, utc=True, errors="coerce")
+    dl_col = _pick("dangerlevel", "danger_level")
+
+    norm = pd.DataFrame({
+        "st_id": st_ids,
+        "wl_date": ts_parsed.dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "waterlevel": pd.to_numeric(raw[wl_col], errors="coerce"),
+        "dangerlevel": pd.to_numeric(raw[dl_col], errors="coerce") if dl_col else np.nan,
+    })
+    norm = norm.dropna(subset=["st_id", "wl_date", "waterlevel"]).copy()
+    norm["st_id"] = norm["st_id"].astype(int)
+    norm["dangerlevel"] = norm["dangerlevel"].fillna(norm["st_id"].map(id_to_dl))
+    norm["query_date"] = ts_parsed.loc[norm.index].dt.strftime("%Y-%m-%d")
+
+    if norm.empty:
+        print("No valid water-level rows after normalization.")
+        return 0
+
+    # Apply standard QC rules per station before persistence
+    cleaned_frames: list[pd.DataFrame] = []
+    for _, grp in norm.groupby("st_id"):
+        qc_in = grp.copy()
+        qc_in = apply_wl_qc(qc_in)
+        if not qc_in.empty:
+            qc_in["wl_date"] = qc_in["wl_date"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+            cleaned_frames.append(qc_in)
+
+    if not cleaned_frames:
+        print("All rows filtered by QC.")
+        return 0
+
+    cleaned = pd.concat(cleaned_frames, ignore_index=True)
+    cleaned["_year"] = pd.to_datetime(cleaned["wl_date"], utc=True).dt.year
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    imported = 0
+    for (sid, year), grp in cleaned.groupby(["st_id", "_year"]):
+        f = out_dir / str(int(sid)) / f"{int(year)}.csv"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        payload = grp.drop(columns=["_year"])
+        if f.exists():
+            existing = pd.read_csv(f)
+            payload = pd.concat([existing, payload], ignore_index=True)
+        payload = payload.drop_duplicates(subset=["st_id", "wl_date"], keep="last")
+        payload = payload.sort_values("wl_date").reset_index(drop=True)
+        payload.to_csv(f, index=False)
+        imported += len(grp)
+        for qd, qgrp in grp.groupby("query_date"):
+            prov.record(int(sid), str(qd), "ffwc_csv_import", len(qgrp), "ok")
+
+    print(f"Imported {imported} QC'd FFWC readings across {cleaned['st_id'].nunique()} station(s).")
+    return imported
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="System FFWC water-level ingestion")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -220,6 +348,9 @@ def main() -> None:
     h.add_argument("--stations", nargs="+", type=int, default=None)
     h.add_argument("--workers", type=int, default=MAX_WORKERS)
     h.add_argument("--stride", type=int, default=QUERY_STRIDE)
+    imp = sub.add_parser("import-csv", help="Import an official FFWC CSV/bulletin table")
+    imp.add_argument("--file", required=True, help="Path to FFWC CSV file")
+    imp.add_argument("--default-date", default=None, help="Fallback YYYY-MM-DD if CSV lacks date column")
     sub.add_parser("summary")
     args = ap.parse_args()
 
@@ -238,6 +369,8 @@ def main() -> None:
             workers=args.workers,
             stride=args.stride,
         )
+    elif args.cmd == "import-csv":
+        import_csv(Path(args.file), default_date=args.default_date)
     else:
         summary()
 

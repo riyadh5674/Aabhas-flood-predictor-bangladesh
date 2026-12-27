@@ -122,3 +122,56 @@ export interface PredictionResult {
   source: "live" | "demo" | "snapshot";
   fetchedAt: number;
 }
+
+export interface ExplainDriver {
+  feature: string;
+  label: string;
+  label_bn: string;
+  unit: string;
+  value: number | string | null;
+  shap_value: number;
+  direction: "increases_risk" | "decreases_risk";
+}
+
+export interface ExplainPayload {
+  station_id: number;
+  date: string;
+  horizon: Horizon;
+  probability: number;
+  base_probability: number;
+  band: Band;
+  action: string;
+  threshold: number;
+  model_version: string;
+  computed_at: string;
+  drivers: ExplainDriver[];
+}
+
+export type AlertRecordStatus = "draft" | "approved" | "dispatched" | "dispatch_failed" | "rejected";
+
+export interface AlertRecord {
+  draft_id?: string | null;
+  station_id: number;
+  date: string;
+  horizon: Horizon;
+  risk_band: Band;
+  probability: number;
+  previous_band?: string | null;
+  alert_level: string;
+  triggered_at: string;
+  reason: string;
+  status: AlertRecordStatus;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  dispatched_at?: string | null;
+  rejected_at?: string | null;
+  rejected_by?: string | null;
+  rejection_reason?: string | null;
+  delivery?: Record<string, { success: boolean; message: string }> | null;
+}
+
+export interface AlertsFeedPayload {
+  alerts: AlertRecord[];
+  pending_count: number;
+  total_count: number;
+}

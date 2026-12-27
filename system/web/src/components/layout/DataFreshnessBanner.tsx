@@ -1,15 +1,26 @@
-import { AlertTriangle, FlaskConical, WifiOff } from "lucide-react";
+import { AlertTriangle, Archive, FlaskConical, ShieldQuestion, WifiOff } from "lucide-react";
 import { Link } from "react-router-dom";
+import { STATIC_SNAPSHOT } from "@/lib/api";
 import { shortDate } from "@/lib/format";
 import { evaluateFreshness, type FreshnessLevel } from "@/lib/freshness";
 import { useHealth } from "@/lib/queries";
 import { useApp } from "@/state/AppProvider";
+import { useProvenance } from "@/state/ProvenanceProvider";
 
 const TONE: Record<Exclude<FreshnessLevel, "current" | "unknown">, string> = {
   aging: "var(--band-moderate)",
   stale: "var(--band-high)",
   expired: "var(--band-very-high)",
 };
+
+function ProvenanceLink() {
+  const { open } = useProvenance();
+  return (
+    <button type="button" className="freshness-inspect" onClick={open}>
+      <ShieldQuestion size={12} /> Inspect data provenance
+    </button>
+  );
+}
 
 function Banner({
   tone,
@@ -59,7 +70,25 @@ export function DataFreshnessBanner() {
         icon={<FlaskConical size={14} />}
         title="Demo data — not a forecast"
       >
-        Values on this screen are synthetic samples for interface development. Do not use them for any decision.
+        Values on this screen are synthetic samples for interface development. Do not use them for any decision. <ProvenanceLink />
+      </Banner>
+    );
+  }
+
+  // Static hosting has no inference API; the snapshot is an archived demo
+  // artifact rather than a live feed, and must say so in plain language.
+  if (STATIC_SNAPSHOT) {
+    const latestFeatureDate = health.data?.latest_feature_date ?? null;
+    const freshness = evaluateFreshness(latestFeatureDate);
+    return (
+      <Banner tone="var(--band-moderate)" icon={<Archive size={14} />} title="Precomputed snapshot — not real-time">
+        This public demo shows archived D16 model guidance
+        {latestFeatureDate ? <> through <strong>{shortDate(latestFeatureDate)}</strong></> : null}
+        {freshness.daysBehind != null && freshness.daysBehind > 0 ? <> ({freshness.daysBehind} days behind today)</> : null}.
+        It is <strong>not live data and not an official flood warning</strong>; the snapshot only updates when it is rebuilt and republished.
+        Follow FFWC and local authorities for current conditions.{" "}
+        <Link to="/model" className="underline">Model details</Link> <ProvenanceLink />
+        {date && latestDate && date !== latestDate ? <> You are viewing <strong>{shortDate(date)}</strong>.</> : null}
       </Banner>
     );
   }
@@ -105,7 +134,8 @@ export function DataFreshnessBanner() {
         ) : null}{" "}
         <Link to="/model" className="underline">
           Model details
-        </Link>
+        </Link>{" "}
+        <ProvenanceLink />
       </Banner>
     );
   }
@@ -128,7 +158,8 @@ export function DataFreshnessBanner() {
       ) : null}{" "}
       <Link to="/model" className="underline">
         Model details
-      </Link>
+      </Link>{" "}
+      <ProvenanceLink />
       {date && latestDate && date !== latestDate ? (
         <>
           {" "}

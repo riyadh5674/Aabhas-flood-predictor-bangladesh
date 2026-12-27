@@ -75,9 +75,18 @@ const DICT: Record<string, { en: string; bn: string }> = {
   "home.openMap": { en: "Explore the risk map", bn: "ঝুঁকির মানচিত্র দেখুন" },
   "home.findStation": { en: "Find a station", bn: "স্টেশন খুঁজুন" },
   "home.startRegion": { en: "Start with your region", bn: "আপনার এলাকার পূর্বাভাস" },
-  "home.regionTitle": { en: "How is the river outlook changing?", bn: "How is the river outlook changing?" },
+  "home.regionTitle": { en: "How is the river outlook changing?", bn: "নদীর পূর্বাভাস কীভাবে পরিবর্তিত হচ্ছে?" },
   "home.regionHelp": { en: "Select a division to see its stations and forecast details.", bn: "স্টেশন ও পূর্বাভাসের বিস্তারিত দেখতে একটি বিভাগ বেছে নিন।" },
   "home.allRegions": { en: "See all divisions", bn: "সব বিভাগ দেখুন" },
+
+  "explain.title": { en: "Why the model gave this risk (TreeSHAP)", bn: "মডেলের ঝুঁকি নির্ধারণের প্রধান কারণসমূহ (TreeSHAP)" },
+  "explain.increases": { en: "Increases risk", bn: "ঝুঁকি বাড়ায়" },
+  "explain.decreases": { en: "Reduces risk", bn: "ঝুঁকি কমায়" },
+
+  "alerts.signalsTab": { en: "Forecast signals", bn: "পূর্বাভাস সংকেত" },
+  "alerts.queueTab": { en: "Duty-officer queue", bn: "কর্মকর্তার অনুমোদন তালিকা" },
+  "alerts.approve": { en: "Approve", bn: "অনুমোদন" },
+  "alerts.reject": { en: "Dismiss", bn: "বাতিল" },
 
   "disclaimer.short": {
     en: "Research prototype. Not an official warning service.",

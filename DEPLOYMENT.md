@@ -212,9 +212,16 @@ cache TTL, so a new partition becomes visible without a container rebuild.
 ### Static HF Space (public site)
 
 The public site is a Static Space serving a precomputed snapshot. The daily
-Task Scheduler run keeps it current automatically: the snapshot builder scores
-only new dates, and `deploy_static_space.py --changed-only` uploads only the
-files whose SHA-256 changed (tracked in `system/deploy/.deploy_state.json`).
+Task Scheduler run keeps it current automatically when the feature pipeline
+succeeds: the snapshot builder scores only new dates, and
+`deploy_static_space.py --changed-only` uploads only the files whose SHA-256
+changed (tracked in `system/deploy/.deploy_state.json`).
+
+> **No-FFWC-key state (2026-12-27):** the local daily feature refresh is failing
+> without `FFWC_INTERNAL_KEY`, so the published snapshot is an archived demo
+> through `2026-11-10`, not a live feed. See
+> [docs/NO_KEY_DEMO_RUNBOOK.md](docs/NO_KEY_DEMO_RUNBOOK.md) for exact no-key
+> rebuild, verification and publish commands.
 
 First-time publish on a new Space:
 
@@ -251,8 +258,10 @@ Notes:
 - Trend files keep the last 90 dates (`--trend-days`), enough for the UI's
   30-day chart and cheap to republish daily.
 - `data/snapshot/health.json` reports `station_count` for the **latest feature
-  date** (currently 112), `trend_station_count` for the 90-day union (127), and
-  `station_count_scope`; freshness banners use the latest-date value.
+  date** (currently 75 on `2026-11-10`), `trend_station_count` for the 90-day
+  union (127), and `station_count_scope`; freshness banners use the latest-date
+  value. Its `notice` states that the snapshot is precomputed, not real-time and
+  not an official flood warning.
 - Source freshness and the feature-quality result are available locally under
   `system/data/processed/source_status/` and `system/data/processed/quality/`.
 

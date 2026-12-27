@@ -43,12 +43,17 @@ export function CommandPalette() {
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (paletteOpen) {
+      openerRef.current = document.activeElement as HTMLElement | null;
       setQuery("");
       setActive(0);
       window.setTimeout(() => inputRef.current?.focus(), 30);
+    } else if (openerRef.current) {
+      openerRef.current.focus();
+      openerRef.current = null;
     }
   }, [paletteOpen]);
 

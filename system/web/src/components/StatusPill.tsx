@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { useHealth } from "@/lib/queries";
 import { useApp } from "@/state/AppProvider";
 import { useI18n } from "@/state/i18n";
+import { useProvenance } from "@/state/ProvenanceProvider";
 
 /**
  * Live status pill. Shares the app-wide health query so one open tab makes a
@@ -12,6 +13,7 @@ import { useI18n } from "@/state/i18n";
 export function StatusPill({ compact = false }: { compact?: boolean }) {
   const { t } = useI18n();
   const { dataMode } = useApp();
+  const { open: openProvenance } = useProvenance();
   const health = useHealth();
   const latency = health.data?.latencyMs ?? null;
 
@@ -21,7 +23,7 @@ export function StatusPill({ compact = false }: { compact?: boolean }) {
   const offline = !snapshot && (health.isError || (health.isSuccess && !live));
   const checking = health.isLoading && !health.isError;
 
-  const color = demo || offline ? "var(--band-moderate)" : live ? "var(--band-low)" : "var(--muted)";
+  const color = demo || snapshot || offline ? "var(--band-moderate)" : live ? "var(--band-low)" : "var(--muted)";
   const latestFeatureDate = health.data?.latest_feature_date;
   const label = demo ? "Demo" : snapshot ? "Snapshot" : offline ? "Unavailable" : live ? "API ready" : t("common.loading");
   const formattedFeatureDate = latestFeatureDate
@@ -30,12 +32,16 @@ export function StatusPill({ compact = false }: { compact?: boolean }) {
 
   return (
     <div
-      className="flex items-center gap-2 rounded-full border px-2.5 py-1"
+      role="button"
+      tabIndex={0}
+      onClick={openProvenance}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openProvenance(); } }}
+      className="status-pill flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1"
       style={{
         borderColor: `color-mix(in srgb, ${color} 32%, transparent)`,
         background: `color-mix(in srgb, ${color} 10%, transparent)`,
       }}
-      title={
+      title={(
         demo
           ? "Demo mode is on. Values are synthetic and are not forecasts."
           : snapshot
@@ -45,7 +51,7 @@ export function StatusPill({ compact = false }: { compact?: boolean }) {
               : live
                 ? `Inference API and model are ready. Latest available model feature date: ${latestFeatureDate ?? "unknown"}. This is feature-store coverage, not a real-time observation timestamp.${latency != null ? ` API response: ${latency} ms` : ""}`
                 : "Checking API and model availability"
-      }
+      ) + " · Click to inspect data provenance"}
     >
       <motion.span
         className="relative flex h-1.5 w-1.5 rounded-full"

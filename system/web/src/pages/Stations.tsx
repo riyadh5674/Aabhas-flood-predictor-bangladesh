@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented } from "@/components/ui/Segmented";
 import { Reveal } from "@/components/ui/Reveal";
+import { PinButton } from "@/components/ui/PinButton";
 import { BandChip } from "@/components/ui/BandChip";
 import { StatusPill } from "@/components/StatusPill";
 import { downloadCsv } from "@/lib/csv";
@@ -102,7 +103,7 @@ export function StationsPage() {
           <table className="tbl text-[12.5px]">
             <thead>
               <tr>
-                <th style={{ width: "22%" }}>Station</th>
+                <th style={{ width: "24%" }}>Station</th>
                 <th style={{ width: "14%" }}>River</th>
                 <th style={{ width: "14%" }}>District</th>
                 <th style={{ width: "14%" }}>Division</th>
@@ -117,6 +118,7 @@ export function StationsPage() {
                   <tr key={row.stationId} className="group hover:text-[var(--text)] cursor-pointer" tabIndex={0} role="link" aria-label={`Open ${row.station.name} station details`} onClick={() => navigate(`/stations/${row.stationId}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); navigate(`/stations/${row.stationId}`); } }}>
                     <td>
                       <div className="flex items-center gap-2">
+                        <PinButton stationId={row.stationId} label={row.station.name} compact />
                         <BandChip band={row.band} className="shrink-0" />
                         <span className="truncate text-[12px] font-medium">{row.station.name}</span>
                       </div>

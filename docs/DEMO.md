@@ -3,7 +3,9 @@
 For investors, agencies, NGOs and reviewers. The goal is to show **one real decision**
 being made with Aabhas — not to tour every screen.
 
-**Static demo:** https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/
+**Primary static demo:** https://riyadhuggy-aabhas-flood-outlook.static.hf.space/
+**HF Space page:** https://huggingface.co/spaces/riyadhuggy/aabhas-flood-outlook
+**Backup static mirror:** https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/
 **Live API + app:** https://aabhas-flood-predictor-xckw.onrender.com
 **Local fallback:** see §6.
 
@@ -15,12 +17,18 @@ being made with Aabhas — not to tour every screen.
 - **Warm the live API first:** open
   <https://aabhas-flood-predictor-xckw.onrender.com/health> about a minute before the
   demo. Render's free tier sleeps after inactivity; the first request can take
-  30–60 s. The GitHub Pages static demo has no cold start if you need a guaranteed
-  fallback.
-- The hosted API ships a **120-day** feature slice (2026-07-09 → 2026-11-05). The
-  latest date is post-monsoon and mostly low risk; for the high-risk walkthrough
-  select **2026-09-11** in the date picker (10 stations above Low, peak probability
-  ≈ 0.99). The static snapshot and the live API tell the same story.
+  30–60 s. The HF Static Space and GitHub Pages mirror have no cold start if you need
+  a guaranteed fallback.
+- The **static demo** is an archived precomputed D16 snapshot through
+  **2026-11-10** (2,622 dates; 75 stations on the latest date, 127 in the 90-day
+  trend window). It is not real-time and not an official flood warning. Use the
+  **Archived Season Replay** on the Map page to scrub real dates; 2026-09-11 is a
+  high-risk day in the archived season.
+- The hosted **Render API** ships a **120-day** feature slice
+  (2026-07-14 → 2026-11-05). The latest date is post-monsoon and mostly low risk;
+  for the high-risk walkthrough select **2026-09-11** in the date picker
+  (10 stations above Low, peak probability ≈ 0.99). Its `/health` currently reports
+  `degraded` because GloFAS is stale without `FFWC_INTERNAL_KEY`; say so plainly.
 - Have the repository open in a second tab.
 - Optional: open `reports/phase43_final_evaluation.md` for the evidence Q&A.
 - Say this once, early: *"This is a research prototype and decision-support tool, not an
@@ -38,22 +46,27 @@ being made with Aabhas — not to tour every screen.
 Show the **Overview** page.
 
 Point out:
-- the horizon switch **24 / 48 / 72 h**,
-- the **data freshness banner**,
-- the national risk summary and the list of highest-risk stations.
+- the **archived snapshot banner** and the **Inspect data provenance** button — open it
+  to show per-source dates, freshness SLA, frozen D16 model identity and raw `health.json`,
+- the horizon switch **24 / 48 / 72 h** (keys `1 / 2 / 3`),
+- the national risk summary, division cards, and **My stations** watchlist,
+- **Outlook briefing** — a data-derived, printable one-pager with the disclaimer.
 
 Talking point: *"The first thing on screen is not a prediction — it is how fresh the
 data is. A stale forecast is never presented as a live one."*
 
 ## Minute 2 — From country to station
 
-Click **Map**. Then click a high-risk station (or open **Stations** and pick one).
+Click **Map**. Play or scrub the **Archived Season Replay** to show how risk moved
+across 90 real dates, then select a division to see its 30-day regional risk trend.
+Pin a station with the bookmark button. Then click a high-risk station (or open
+**Stations** and pick one).
 
 On the station page, show:
 - the probability trend,
 - the current band (Low / Moderate / High / Very high),
-- the model drivers,
-- the plain-language guidance.
+- the plain-language guidance,
+- the TreeSHAP model drivers (available on the live API build only).
 
 Talking point: *"The band is not arbitrary. The threshold comes from an explicit
 10-to-1 cost: a missed flood is treated as ten times worse than a false alarm. That is
@@ -80,7 +93,9 @@ test reads. That is why the number is believable — and you can run the checks 
 
 ## Minute 4 — The operational workflow
 
-Open **Alerts**.
+On the **live API build** (Render or local full stack), open **Alerts**. On the
+static snapshot this workflow is intentionally absent — no drafts or approvals are
+fabricated without the inference API.
 
 Show:
 - how a band change becomes a **draft** alert,
@@ -100,10 +115,11 @@ Mention the failure story briefly:
 
 ## Minute 5 — The ask
 
-> "The model and system are complete and reproducible. What is missing is operational:
-> one institutional pilot, a managed deployment, and a named duty officer to approve
-> alerts. We are looking for a pilot partner and US$150k–350k for a 12-month plan.
-> The details are in `docs/PITCH.md`."
+> "The model and public experience are complete and reproducible. What is missing is
+> operational: an `FFWC_INTERNAL_KEY` to automate the daily observed-water-level
+> catch-up, one institutional pilot, a managed deployment, and a named duty officer to
+> approve alerts. We are looking for a pilot partner and US$150k–350k for a 12-month
+> plan. The details are in `docs/PITCH.md`."
 
 Close on the live link and the repository.
 
@@ -115,6 +131,8 @@ If the public demo is unavailable:
 
 ```powershell
 # Full stack (API + web)
+.\.venv\Scripts\python.exe -m system.api.run_api --port 8000
+# in a second terminal:
 cd system\web
 npm run dev
 # open http://localhost:5173
@@ -168,8 +186,10 @@ approval, auditability and freshness rather than automatic public alerts.
 
 ## 8. Reset / troubleshooting
 
-- **Page shows an old date:** the static demo ships a snapshot; check the freshness
-  banner. Rebuild with `python system/deploy/build_static_snapshot.py` and redeploy.
+- **Page shows an old date:** the static demo ships an archived snapshot through
+  2026-11-10; check the freshness banner and provenance inspector. Rebuild with
+  `python system/deploy/build_static_snapshot.py --trend-days 90` and redeploy
+  (see `docs/NO_KEY_DEMO_RUNBOOK.md`).
 - **Map does not load:** reload once; the service worker caches the boundary files.
   Hard-refresh (`Ctrl+Shift+R`) clears a stale shell.
 - **Local API port in use:** set `AABHAS_API=http://127.0.0.1:<port>` before

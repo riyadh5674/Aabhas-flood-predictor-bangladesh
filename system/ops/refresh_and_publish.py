@@ -302,6 +302,7 @@ def main() -> int:
     parser.add_argument("--pull-raw", action="store_true", help="Download raw inputs from HF first.")
     parser.add_argument("--push-raw", action="store_true", help="Upload changed raw inputs after the run.")
     parser.add_argument("--deploy-hook", action="store_true", help="POST RENDER_DEPLOY_HOOK and verify /health.")
+    parser.add_argument("--skip-alerts", action="store_true", help="Skip alert evaluation on the newest feature date.")
     parser.add_argument("--health-url", default=DEFAULT_HEALTH_URL)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
@@ -356,6 +357,19 @@ def main() -> int:
                 log("Refusing to publish degraded snapshot. Use --allow-degraded to override.")
         else:
             log("WARNING: No quality report found; proceeding without quality check")
+
+    if not args.skip_alerts and newest is not None and "quality-gate" not in failures:
+        alert_cmd = [
+            str(PYTHON),
+            "system/alerts/run_alerts.py",
+            "--date",
+            newest,
+            "--all-horizons",
+        ]
+        if args.dry_run:
+            log("DRY RUN: would run " + " ".join(alert_cmd))
+        elif not run(alert_cmd, f"Evaluate alerts ({newest})"):
+            failures.append("alerts")
 
     if not args.skip_static and newest is not None:
         if not update_snapshot(args.trend_days, incremental=not args.static_full, dry_run=args.dry_run):
