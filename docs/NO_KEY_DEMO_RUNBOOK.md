@@ -15,7 +15,7 @@ and the model is not retrained or re-tuned.
 | --- | --- | --- |
 | Primary — HF Static Space | https://huggingface.co/spaces/riyadhuggy/aabhas-flood-outlook | Live, precomputed D16 snapshot |
 | Backup — GitHub Pages | https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/ | Live, same snapshot and UI |
-| API — Render | https://aabhas-flood-predictor-xckw.onrender.com/health | Live but **degraded**: old feature slice, `glofas` stale |
+| API — Render | https://aabhas-flood-predictor-xckw.onrender.com/health | Live D16 inference on refreshed 120-day slice (2026-07-14 → 2026-11-10), but `/health` **degraded** because `glofas` source is stale without `FFWC_INTERNAL_KEY` |
 
 The public snapshot contains **2,622 dates (2017-01-01 → 2026-11-10)**, **75 stations with
 predictions on the latest date**, and **127 stations in the 90-day trend window**, scored by

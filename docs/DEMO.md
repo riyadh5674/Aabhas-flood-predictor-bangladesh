@@ -25,7 +25,7 @@ being made with Aabhas — not to tour every screen.
   **Archived Season Replay** on the Map page to scrub real dates; 2026-09-11 is a
   high-risk day in the archived season.
 - The hosted **Render API** ships a **120-day** feature slice
-  (2026-07-14 → 2026-11-05). The latest date is post-monsoon and mostly low risk;
+  (2026-07-14 → 2026-11-10). The latest date is post-monsoon and mostly low risk;
   for the high-risk walkthrough select **2026-09-11** in the date picker
   (10 stations above Low, peak probability ≈ 0.99). Its `/health` currently reports
   `degraded` because GloFAS is stale without `FFWC_INTERNAL_KEY`; say so plainly.

@@ -40,7 +40,7 @@
 - [x] **5. Outlook Briefing & print sheet** — data-derived narrative, copy summary, printable one-page brief with disclaimer
 - [x] **6. Map region intelligence & accessibility** — 30-day regional sparkline + band breakdown, focus trap/restore, aria-live announcements, map keyboard zoom & focus tooltips
 - [x] **7. Verification** — frontend typecheck + 24/24 tests + build, Python 89/89 tests, `freeze_results.py --check` 13/13
-- [ ] **8. Publish everywhere** — HF Static Space, GitHub Pages, Render demo slice if needed, scoped GitHub commit/push, live URL verification, docs alignment
+- [x] **8. Publish everywhere** — HF Static Space, GitHub Pages, Render demo slice if needed, scoped GitHub commit/push, live URL verification, docs alignment
 
 ## Non-negotiables
 
@@ -48,3 +48,13 @@
   data "live" or "official".
 - Keep the prototype disclaimer and snapshot age visible on every surface.
 - D16 stays frozen; no model retraining or threshold changes.
+
+## Published verification (2026-12-27)
+
+| Surface | Verified |
+| --- | --- |
+| HF Static Space | `https://riyadhuggy-aabhas-flood-outlook.static.hf.space/` HTTP 200; `health.json` and `replay.json` HTTP 200; new UI chunks present |
+| GitHub Pages | `https://riyadh5674.github.io/Aabhas-flood-predictor-bangladesh/` HTTP 200; `health.json` and `replay.json` HTTP 200; new UI chunks present |
+| Render API + app | `/health` HTTP 200 (`D16`, 120 dates through `2026-11-10`, `degraded: true` due to stale GloFAS); `/predict/all?date=2026-09-11&horizon=48h` returns live inference with a fresh `computed_at`; rebuilt web assets served |
+| GitHub source | `main` at `1c5cc9a` (scoped source, docs and refreshed 120-day demo slice); `gh-pages` at `be75e791` |
+| Checks | `npm run typecheck`, `24/24` frontend tests, static build, `89/89` Python tests, `freeze_results.py --check` `13/13` |
