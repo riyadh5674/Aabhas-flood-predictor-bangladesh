@@ -281,9 +281,11 @@ Run the API on its own (the dev launcher normally does this for you):
 .\.venv\Scripts\python.exe system\api\run_api.py --port 8000
 ```
 
-Current verified state (2026-11-10): **89/89 Python tests**, **21/21 frontend tests**,
-**freeze 13/13**, quality gate green, public website HTTP 200, live API `/health` HTTP 200 with
-`model_loaded: true` and `degraded: false`.
+Current verified state (2026-12-27): **89/89 Python tests**, **24/24 frontend tests**,
+**freeze 13/13**, public static demos HTTP 200 with an archived D16 snapshot through
+2026-11-10, live API `/health` HTTP 200 with `model_loaded: true` and `degraded: true`
+(pending `FFWC_INTERNAL_KEY` for automated observed-water-level catch-up). See
+[`docs/NO_KEY_DEMO_RUNBOOK.md`](docs/NO_KEY_DEMO_RUNBOOK.md).
 
 ---
 
