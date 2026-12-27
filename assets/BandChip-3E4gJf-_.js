@@ -1,0 +1,1 @@
+import{j as n}from"./query-DjdqLvpn.js";import{d,B as i,_ as l}from"./index-FyOpI-Kt.js";function u({band:s,solid:a=!1,showDot:t=!0,className:e,label:o}){const{t:r}=d(),c=o??r(`band.${s}`);return n.jsxs("span",{className:l("band",`band--${s}`,a&&"band--solid",e),title:i[s].guidance,children:[t&&!a?n.jsx("span",{className:"band__dot"}):null,c]})}export{u as B};
